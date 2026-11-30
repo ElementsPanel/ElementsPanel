@@ -123,8 +123,8 @@ for (const mode of ["full", "panel", "daemon"]) {
       mode === "full"
         ? "epanel start --with-daemon"
         : mode === "panel"
-        ? "epanel start"
-        : "epanel-daemon start"
+          ? "epanel start"
+          : "epanel-daemon start"
     );
     const queries = npm.queries();
     assert.equal(queries.filter((args) => args[1].includes("epanel-plugin-i18n@latest")).length, 1);
@@ -483,7 +483,7 @@ test("initializer rejects failed and invalid npm version queries before writing 
             installed = true;
           }
         }),
-        /无法获取 @elementspanel\/panel 的 npm 版本/
+        /无法获取 @elementspanel\/panel 的 npm 版本|包管理器返回了无效的版本/
       );
       assert.equal(fs.existsSync(directory), false);
       assert.equal(installed, false);
@@ -858,8 +858,8 @@ function runtimeFixture(t, behavior = {}) {
         behavior[side] === "fail"
           ? "process.exit(4);"
           : behavior[side] === "hang"
-          ? ""
-          : "setTimeout(() => { report('ready'); process.send({ type: 'elementspanel:ready' }); }, 10);"
+            ? ""
+            : "setTimeout(() => { report('ready'); process.send({ type: 'elementspanel:ready' }); }, 10);"
       }
       ${behavior[side] === "crash" ? "setTimeout(() => process.exit(7), 300);" : ""}
     `

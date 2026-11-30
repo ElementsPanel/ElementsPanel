@@ -357,6 +357,7 @@ export async function packageNpm({
       "frontend-modules.cjs",
       "development.cjs",
       "i18n.cjs",
+      "package-manager.cjs",
       "select.cjs",
       "workspace.cjs",
       "templates"

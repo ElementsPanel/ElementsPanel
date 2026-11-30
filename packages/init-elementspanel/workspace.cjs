@@ -9,6 +9,14 @@ const {
   detectSystemLanguage,
   createInteractivePrompt
 } = require("./index.cjs");
+const {
+  detectPackageManager,
+  formatManagerCommand,
+  installArgs,
+  managerCommand,
+  publishArgs,
+  runScriptArgs
+} = require("./package-manager.cjs");
 const { createTranslator, normalizeLanguage } = require("./i18n.cjs");
 
 const PLUGIN_ID = /^[a-z][a-z0-9_-]{1,63}$/;
@@ -227,20 +235,15 @@ function updateProjectManifest(projectRoot, entry) {
   }
 }
 
-function runNpm(args, cwd) {
+function runPackageManager(args, cwd) {
+  const manager = detectPackageManager();
+  const command = managerCommand(manager, args);
   return new Promise((resolve, reject) => {
-    const npmCLI = process.env.npm_execpath;
-    const command =
-      npmCLI && /npm(?:-cli)?\.(?:c?js|mjs)$/.test(npmCLI)
-        ? { executable: process.execPath, args: [npmCLI, ...args] }
-        : process.platform === "win32"
-        ? { executable: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c", "npm", ...args] }
-        : { executable: "npm", args };
     const child = spawn(command.executable, command.args, { cwd, stdio: "inherit", shell: false });
     child.once("error", reject);
     child.once("exit", (code, signal) => {
       if (code === 0) resolve();
-      else reject(new Error(`npm ${args[0] || "command"} failed (${signal || code}).`));
+      else reject(new Error(`${formatManagerCommand(manager, args)} failed (${signal || code}).`));
     });
   });
 }
@@ -384,7 +387,10 @@ async function createWorkspace(projectRoot, options) {
   const entry = { root: workspaceRoot, directory, manifest: packageManifest };
   updateProjectManifest(projectRoot, entry);
   if (options.install) {
-    await runNpm(["install", "--no-fund", "--no-audit", "--ignore-scripts"], projectRoot);
+    await runPackageManager(
+      installArgs(detectPackageManager(), { ignoreScripts: true }),
+      projectRoot
+    );
     await installCommand(projectRoot, ["--ignore-scripts"]);
   }
   console.log(
@@ -417,7 +423,7 @@ async function buildWorkspace(entry) {
     /^epanel-workspace\s+build(?:\s|$)/.test(script)
   )
     throw new Error(`Plugin package must define its own scripts.build: ${entry.manifest.name}`);
-  await runNpm(["run", "build"], entry.root);
+  await runPackageManager(runScriptArgs("build"), entry.root);
 }
 
 async function buildCommand(projectRoot, args) {
@@ -432,7 +438,7 @@ async function publishCommand(projectRoot, args) {
     if (entry.manifest.private)
       throw new Error(`Cannot publish private plugin: ${entry.manifest.name}`);
     if (!entry.manifest.scripts?.prepack) await buildWorkspace(entry);
-    await runNpm(["publish", "--access", "public"], entry.root);
+    await runPackageManager(publishArgs(detectPackageManager(), "public"), entry.root);
   }
 }
 
@@ -457,10 +463,12 @@ async function installCommand(projectRoot, args = []) {
     }
     if (changed) writeJson(filename, manifest);
   }
+  const manager = detectPackageManager();
+  const ignoreScripts = args.includes("--ignore-scripts");
   for (const side of ["panel", "daemon"]) {
     const directory = path.join(projectRoot, side);
     if (!fs.existsSync(path.join(directory, "package.json"))) continue;
-    await runNpm(["install", "--no-fund", "--no-audit", "--workspaces=false", ...args], directory);
+    await runPackageManager(installArgs(manager, { standalone: true, ignoreScripts }), directory);
   }
 }
 

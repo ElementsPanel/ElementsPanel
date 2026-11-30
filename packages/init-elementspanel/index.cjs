@@ -1,15 +1,23 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { spawn, execFile } = require("node:child_process");
+const { spawn } = require("node:child_process");
 const { registerHooks } = require("node:module");
-const { promisify } = require("node:util");
 const metadata = require("./package.json");
 const { createTranslator, normalizeLanguage } = require("./i18n.cjs");
+const {
+  detectPackageManager,
+  formatManagerCommand,
+  installArgs,
+  isModernYarn,
+  managerCommand,
+  managerLabel,
+  runManager,
+  viewArgs
+} = require("./package-manager.cjs");
 const { selectMenu, textPrompt, withSpinner } = require("./select.cjs");
 
 const modes = ["full", "panel", "daemon"];
 const defaultPorts = { panel: 23333, daemon: 24444 };
-const execFileAsync = promisify(execFile);
 
 function parsePort(value, side, language) {
   const t = createTranslator(language);
@@ -233,8 +241,8 @@ function developmentScripts(mode) {
       mode === "full"
         ? "epanel dev --with-daemon"
         : mode === "panel"
-        ? "epanel dev"
-        : "epanel-daemon dev",
+          ? "epanel dev"
+          : "epanel-daemon dev",
     ...(mode === "full" ? { "dev:panel": "epanel dev", "dev:daemon": "epanel-daemon dev" } : {})
   };
 }
@@ -250,8 +258,8 @@ function projectManifest(directory, mode, versions, language) {
       mode === "full"
         ? "epanel start --with-daemon"
         : mode === "panel"
-        ? "epanel start"
-        : "epanel-daemon start",
+          ? "epanel start"
+          : "epanel-daemon start",
     ...developmentScripts(mode)
   };
   if (mode === "full") {
@@ -281,36 +289,111 @@ function projectManifest(directory, mode, versions, language) {
   };
 }
 
-function npmCommand(args) {
-  const npmCLI = process.env.npm_execpath;
-  return npmCLI && /npm(?:-cli)?\.(?:c?js|mjs)$/.test(npmCLI)
-    ? { executable: process.execPath, args: [npmCLI, ...args] }
-    : process.platform === "win32"
-    ? { executable: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c", "npm", ...args] }
-    : { executable: "npm", args };
+const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[\da-z.-]+)?(?:\+[\da-z.-]+)?$/i;
+
+function parseManagerOutput(manager, stdout) {
+  const parsed = JSON.parse(stdout);
+  // Yarn classic wraps the package document in an inspect envelope.
+  if (manager.name === "yarn" && parsed && parsed.type === "inspect" && parsed.data)
+    return parsed.data;
+  return parsed;
+}
+
+function lookupDetails(t, spec, manager, args, cause) {
+  const lines = [
+    t("TXT_CODE_INIT_VERSION_LOOKUP_PACKAGE", { package: spec }),
+    t("TXT_CODE_INIT_MANAGER", { manager: managerLabel(manager) })
+  ];
+  lines.push(
+    t("TXT_CODE_INIT_VERSION_LOOKUP_COMMAND", {
+      command: formatManagerCommand(manager, args)
+    })
+  );
+  const status = cause?.signal || cause?.code;
+  if (status !== undefined && status !== null && status !== "")
+    lines.push(t("TXT_CODE_INIT_VERSION_LOOKUP_STATUS", { status }));
+  const output = `${cause?.stderr || ""}\n${cause?.stdout || ""}`.trim();
+  if (output) lines.push(t("TXT_CODE_INIT_VERSION_LOOKUP_OUTPUT", { output: output.slice(-4000) }));
+  lines.push(t("TXT_CODE_INIT_VERSION_LOOKUP_HINT"));
+  return lines;
+}
+
+function lookupError(message, details, cause) {
+  const error = new Error([message, ...details].join("\n"));
+  error.cause = cause;
+  return error;
 }
 
 async function packageMetadata(name, version, language) {
-  const command = npmCommand(["view", `${name}@${version}`, "--json", "--prefer-online"]);
+  const t = createTranslator(language);
+  const manager = detectPackageManager();
+  let spec = `${name}@${version}`;
+  let args = viewArgs(manager, spec);
+  const run = async () => {
+    try {
+      return await runManager(manager, args, {
+        encoding: "utf8",
+        timeout: 30_000,
+        windowsHide: true
+      });
+    } catch (cause) {
+      throw lookupError(
+        t("TXT_CODE_INIT_VERSION_LOOKUP_FAILED", { name }),
+        lookupDetails(t, spec, manager, args, cause),
+        cause
+      );
+    }
+  };
+  let execution = await run();
+  let result;
   try {
-    const { stdout } = await execFileAsync(command.executable, command.args, {
-      encoding: "utf8",
-      timeout: 30_000,
-      windowsHide: true
-    });
-    const result = JSON.parse(stdout);
-    const version = result?.version;
-    if (
-      typeof version !== "string" ||
-      !/^\d+\.\d+\.\d+(?:-[\da-z.-]+)?(?:\+[\da-z.-]+)?$/i.test(version)
-    )
-      throw new Error("npm returned an invalid version.");
-    return result;
+    result = parseManagerOutput(manager, execution.stdout);
   } catch (cause) {
-    throw new Error(createTranslator(language)("TXT_CODE_INIT_VERSION_LOOKUP_FAILED", { name }), {
+    throw lookupError(
+      t("TXT_CODE_INIT_VERSION_LOOKUP_UNREADABLE", { reason: cause.message }),
+      lookupDetails(t, spec, manager, args, {
+        stdout: execution.stdout,
+        stderr: execution.stderr
+      }),
       cause
-    });
+    );
   }
+  // Yarn classic reports the tag itself for `pkg@latest`; resolve it first.
+  if (manager.name === "yarn" && !VERSION_PATTERN.test(result?.version)) {
+    const tag = version && !VERSION_PATTERN.test(version) ? version : "latest";
+    const resolved = result?.["dist-tags"]?.[tag];
+    if (typeof resolved === "string") {
+      spec = `${name}@${resolved}`;
+      args = viewArgs(manager, spec);
+      execution = await run();
+      try {
+        result = parseManagerOutput(manager, execution.stdout);
+      } catch (cause) {
+        throw lookupError(
+          t("TXT_CODE_INIT_VERSION_LOOKUP_UNREADABLE", { reason: cause.message }),
+          lookupDetails(t, spec, manager, args, {
+            stdout: execution.stdout,
+            stderr: execution.stderr
+          }),
+          cause
+        );
+      }
+    }
+  }
+  const resolvedVersion = result?.version;
+  if (typeof resolvedVersion !== "string" || !VERSION_PATTERN.test(resolvedVersion)) {
+    throw lookupError(
+      t("TXT_CODE_INIT_VERSION_LOOKUP_INVALID", {
+        name,
+        version: String(resolvedVersion ?? "unknown")
+      }),
+      lookupDetails(t, spec, manager, args, {
+        stdout: execution.stdout,
+        stderr: execution.stderr
+      })
+    );
+  }
+  return result;
 }
 
 function resolveBuiltinPlugins(mode, versions, language) {
@@ -397,19 +480,41 @@ function serviceManifest(side, plugins, original = {}) {
 
 function installDependencies(directory, language) {
   const t = createTranslator(language);
+  const manager = detectPackageManager();
+  const args = installArgs(manager);
+  const command = managerCommand(manager, args);
+  const commandText = formatManagerCommand(manager, args);
   return new Promise((resolve, reject) => {
-    const command = npmCommand(["install", "--no-fund", "--no-audit"]);
     const child = spawn(command.executable, command.args, {
       cwd: directory,
       stdio: "inherit",
       shell: false
     });
-    child.once("error", reject);
+    child.once("error", (cause) =>
+      reject(
+        lookupError(
+          t("TXT_CODE_INIT_INSTALL_FAILED", {
+            status: cause.code || cause.message,
+            directory,
+            command: commandText
+          }),
+          [t("TXT_CODE_INIT_MANAGER", { manager: managerLabel(manager) })],
+          cause
+        )
+      )
+    );
     child.once("exit", (code, signal) =>
       code === 0
         ? resolve()
         : reject(
-            new Error(t("TXT_CODE_INIT_INSTALL_FAILED", { status: signal || code, directory }))
+            lookupError(
+              t("TXT_CODE_INIT_INSTALL_FAILED", {
+                status: signal || code,
+                directory,
+                command: commandText
+              }),
+              [t("TXT_CODE_INIT_MANAGER", { manager: managerLabel(manager) })]
+            )
           )
     );
   });
@@ -451,6 +556,20 @@ async function initialize({
     { flag: "wx" }
   );
   await fs.writeFile(path.join(destination, "README.md"), "# ElementsPanel\n", { flag: "wx" });
+  // Keep workspace discovery and module resolution compatible with the invoking manager.
+  const manager = detectPackageManager();
+  if (manager.name === "pnpm")
+    await fs.writeFile(
+      path.join(destination, "pnpm-workspace.yaml"),
+      "packages:\n  - external/*\n",
+      {
+        flag: "wx"
+      }
+    );
+  if (manager.name === "yarn" && isModernYarn(manager))
+    await fs.writeFile(path.join(destination, ".yarnrc.yml"), "nodeLinker: node-modules\n", {
+      flag: "wx"
+    });
   for (const side of ["panel", "daemon"]) {
     if (mode !== "full" && mode !== side) continue;
     await fs.mkdir(path.join(destination, side), { recursive: true });
@@ -543,8 +662,9 @@ function printNextSteps(result, installed, language) {
   console.log(`\n${t("TXT_CODE_INIT_NEXT_STEPS")}`);
   if (result.directory !== path.resolve(process.cwd()))
     console.log(`  cd ${quoteDirectory(result.directory)}`);
-  if (!installed) console.log("  npm install");
-  console.log("  npm start");
+  const manager = detectPackageManager().name;
+  if (!installed) console.log(`  ${manager} install`);
+  console.log(`  ${manager} start`);
 }
 
 function createInteractivePrompt() {

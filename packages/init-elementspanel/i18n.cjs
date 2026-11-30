@@ -39,6 +39,16 @@ const messages = {
     TXT_CODE_INIT_VERSION_LOOKUP_LOADING: "Fetching versions...",
     TXT_CODE_INIT_VERSION_LOOKUP_FAILED:
       "Could not query the npm version for {name}. Check the registry and network.",
+    TXT_CODE_INIT_VERSION_LOOKUP_INVALID:
+      "The package manager returned an invalid version for {name}: {version}",
+    TXT_CODE_INIT_VERSION_LOOKUP_UNREADABLE:
+      "Could not parse the package manager version output: {reason}",
+    TXT_CODE_INIT_VERSION_LOOKUP_PACKAGE: "Package: {package}",
+    TXT_CODE_INIT_VERSION_LOOKUP_COMMAND: "Command: {command}",
+    TXT_CODE_INIT_VERSION_LOOKUP_STATUS: "Exit status: {status}",
+    TXT_CODE_INIT_VERSION_LOOKUP_OUTPUT: "Output:\n{output}",
+    TXT_CODE_INIT_VERSION_LOOKUP_HINT: "Check the registry configuration and network, then retry.",
+    TXT_CODE_INIT_MANAGER: "Package manager: {manager}",
     TXT_CODE_INIT_PLUGIN_ASSETS_MISMATCH:
       "Incompatible panel assets for {name}. Update the panel or use a compatible plugin version.",
     TXT_CODE_INIT_PLUGIN_CATALOGUE_MISSING: "Missing {side} plugin catalogue.",
@@ -47,7 +57,7 @@ const messages = {
     TXT_CODE_INIT_RUNTIME_NOT_FOUND: "No selected services in this project.",
     TXT_CODE_INIT_UPDATED: "Plugin versions updated: {directory}",
     TXT_CODE_INIT_INSTALL_FAILED:
-      "npm install failed ({status}). Run npm install in {directory} to retry.",
+      "Dependency installation failed ({status}). Run {command} in {directory} to retry.",
     TXT_CODE_INIT_CREATED: "Project initialized: {directory}",
     TXT_CODE_INIT_NEXT_STEPS: "To start, run:",
     TXT_CODE_INIT_NODE_VERSION: "Requires Node.js 22.15 or newer.",
@@ -93,6 +103,14 @@ const messages = {
     TXT_CODE_INIT_MODE_UNKNOWN: "未知安装模式：{mode}",
     TXT_CODE_INIT_VERSION_LOOKUP_LOADING: "正在获取版本...",
     TXT_CODE_INIT_VERSION_LOOKUP_FAILED: "无法获取 {name} 的 npm 版本，请检查 registry 和网络。",
+    TXT_CODE_INIT_VERSION_LOOKUP_INVALID: "包管理器返回了无效的版本：{name} → {version}",
+    TXT_CODE_INIT_VERSION_LOOKUP_UNREADABLE: "无法解析包管理器的版本输出：{reason}",
+    TXT_CODE_INIT_VERSION_LOOKUP_PACKAGE: "包：{package}",
+    TXT_CODE_INIT_VERSION_LOOKUP_COMMAND: "命令：{command}",
+    TXT_CODE_INIT_VERSION_LOOKUP_STATUS: "退出状态：{status}",
+    TXT_CODE_INIT_VERSION_LOOKUP_OUTPUT: "输出：\n{output}",
+    TXT_CODE_INIT_VERSION_LOOKUP_HINT: "请检查 registry 配置和网络后重试。",
+    TXT_CODE_INIT_MANAGER: "包管理器：{manager}",
     TXT_CODE_INIT_PLUGIN_ASSETS_MISMATCH: "{name} 与面板资源不兼容，请更新面板或使用兼容版本。",
     TXT_CODE_INIT_PLUGIN_CATALOGUE_MISSING: "{side} 缺少插件清单。",
     TXT_CODE_INIT_PLUGIN_CATALOGUE_INVALID: "{side} 插件清单无效。",
@@ -100,7 +118,7 @@ const messages = {
     TXT_CODE_INIT_RUNTIME_NOT_FOUND: "项目中未找到所选服务。",
     TXT_CODE_INIT_UPDATED: "已更新插件版本：{directory}",
     TXT_CODE_INIT_INSTALL_FAILED:
-      "npm install 失败（{status}）。请在 {directory} 中重新运行 npm install。",
+      "依赖安装失败（{status}）。请在 {directory} 中重新运行 {command}。",
     TXT_CODE_INIT_CREATED: "已初始化项目：{directory}",
     TXT_CODE_INIT_NEXT_STEPS: "启动命令：",
     TXT_CODE_INIT_NODE_VERSION: "需要 Node.js 22.15 或更新版本。",

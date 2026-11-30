@@ -1,6 +1,6 @@
 {
   "name": "@elementspanel/init",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Create an ElementsPanel installation",
   "license": "Apache-2.0",
   "repository": {
@@ -19,6 +19,7 @@
     "frontend-modules.cjs",
     "development.cjs",
     "i18n.cjs",
+    "package-manager.cjs",
     "select.cjs",
     "workspace.cjs",
     "templates/",
