@@ -23,7 +23,6 @@ html {
 #app-mount-point {
   width: 100vw !important;
   max-width: 100vw !important;
-  height: 100vh;
   height: 100svh;
   overflow-y: auto;
   overflow-x: hidden;
@@ -88,7 +87,6 @@ html {
   display: flex;
   flex-direction: column;
   max-width: var(--app-max-width);
-  height: 100vh;
   height: 100svh;
   margin: auto;
 
@@ -269,7 +267,6 @@ html {
 @media (forced-colors: active) {
   * {
     scrollbar-width: auto;
-    scrollbar-color: auto;
   }
 }
 
