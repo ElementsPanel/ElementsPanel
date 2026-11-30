@@ -241,8 +241,8 @@ function developmentScripts(mode) {
       mode === "full"
         ? "epanel dev --with-daemon"
         : mode === "panel"
-          ? "epanel dev"
-          : "epanel-daemon dev",
+        ? "epanel dev"
+        : "epanel-daemon dev",
     ...(mode === "full" ? { "dev:panel": "epanel dev", "dev:daemon": "epanel-daemon dev" } : {})
   };
 }
@@ -258,8 +258,8 @@ function projectManifest(directory, mode, versions, language) {
       mode === "full"
         ? "epanel start --with-daemon"
         : mode === "panel"
-          ? "epanel start"
-          : "epanel-daemon start",
+        ? "epanel start"
+        : "epanel-daemon start",
     ...developmentScripts(mode)
   };
   if (mode === "full") {
