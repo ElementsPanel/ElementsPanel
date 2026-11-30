@@ -9,6 +9,7 @@ interface SettingsDeclaration {
   page?(): PluginSettingsPage;
   restartRequired?: boolean;
   fields(): PluginSettingField[];
+  loadFields?(): Promise<PluginSettingField[]>;
   read(): Record<string, unknown> | Promise<Record<string, unknown>>;
   write(values: Record<string, unknown>): void | Promise<void>;
   defaults?(): Record<string, unknown>;
@@ -27,6 +28,23 @@ export function settingsFields<T extends PluginSettingField>(
     fields.push(
       ...form.fields().map((field) => (page && !field.page ? { ...field, page } : field))
     );
+  }
+  return fields;
+}
+
+/** Resolve fields that need remote data, such as market-provided option lists. */
+export async function settingsFieldsAsync<T extends PluginSettingField>(
+  forms: Array<{
+    fields(): T[];
+    loadFields?(): Promise<T[]>;
+    page?(): PluginSettingsPage;
+  }>
+): Promise<T[]> {
+  const fields: T[] = [];
+  for (const form of forms) {
+    const page = form.page?.();
+    const resolved = form.loadFields ? await form.loadFields() : form.fields();
+    fields.push(...resolved.map((field) => (page && !field.page ? { ...field, page } : field)));
   }
   return fields;
 }
@@ -78,12 +96,20 @@ export async function writeSettingsDeclarations(
   forms: SettingsDeclaration[],
   values: Record<string, unknown>
 ) {
-  const sections = forms.map((form) => {
-    const fields = form.fields();
+  const sections: Array<{
+    form: SettingsDeclaration;
+    fields: PluginSettingField[];
+    selected: Record<string, unknown>;
+  }> = [];
+  for (const form of forms) {
+    const fields = form.loadFields ? await form.loadFields() : form.fields();
     validatePluginSettings(fields, values);
-    const selected = forms.length > 1 ? fieldValues(fields, values) : values;
-    return { form, fields, selected };
-  });
+    sections.push({
+      form,
+      fields,
+      selected: forms.length > 1 ? fieldValues(fields, values) : values
+    });
+  }
   const previous =
     forms.length > 1 ? await Promise.all(forms.map((form) => form.read())) : undefined;
   const changed = sections
@@ -106,14 +132,18 @@ export async function writeSettingsDeclarations(
   );
 }
 
-export function resetSettingsDeclarations(forms: SettingsDeclaration[]) {
-  const operations = forms.map((form) => {
-    if (form.reset) return () => form.reset!();
+export async function resetSettingsDeclarations(forms: SettingsDeclaration[]) {
+  const operations: Array<() => void | Promise<void>> = [];
+  for (const form of forms) {
+    if (form.reset) {
+      operations.push(() => form.reset!());
+      continue;
+    }
     if (!form.defaults) throw new Error("Plugin does not provide default settings.");
-    const fields = form.fields();
+    const fields = form.loadFields ? await form.loadFields() : form.fields();
     const values = fieldValues(fields, form.defaults());
     validatePluginSettings(fields, values);
-    return () => form.write(values);
-  });
+    operations.push(() => form.write(values));
+  }
   return applyDeclarations(forms, operations);
 }

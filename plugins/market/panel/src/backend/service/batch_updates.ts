@@ -18,6 +18,7 @@ export function createMarketBatchUpdates(
 ) {
   const { requestedNodes, nodeInventories, daemonRuntimeInfo } = inventory;
   const { reportPluginMarketError } = catalogue;
+  const registry = () => marketSettings().npmRegistry || undefined;
   /** Plan by host so a daemon receives all of its packages in one request. */
   async function updateBatch(
     updates: PluginUpdateRequest[],
@@ -93,7 +94,8 @@ export function createMarketBatchUpdates(
         const detail = await fetchMarketPluginDetail(
           marketSettings().pluginMarketAddr,
           update.pluginId,
-          update.version
+          update.version,
+          registry()
         );
         const pkg = {
           pluginId: detail.id,
@@ -146,11 +148,15 @@ export function createMarketBatchUpdates(
           if (capabilities?.batchUpdates !== true) throw new PluginMarketError("INCOMPATIBLE");
           installed = await request.request(
             "plugin/npm/update-batch",
-            { updates: packages },
+            { updates: packages, ...(registry() ? { registry: registry() } : {}) },
             packages.length * 11 * 60 * 1000
           );
         } else {
-          installed = await ctx.plugins.updateBatch({ updates: packages, reloadAfter });
+          installed = await ctx.plugins.updateBatch({
+            updates: packages,
+            ...(registry() ? { registry: registry() } : {}),
+            reloadAfter
+          });
         }
         for (const plan of hostPlans) {
           const result = response.results[plan.index].result!;

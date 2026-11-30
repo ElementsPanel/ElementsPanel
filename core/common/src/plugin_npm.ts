@@ -45,6 +45,8 @@ export interface InstallNpmPluginOptions {
   side: NpmPluginSide;
   packageRoot?: string;
   projectRoot?: string;
+  /** One-off npm registry for this install; falls back to npm's own configuration. */
+  registry?: string;
 }
 
 export interface NpmPluginRoots {
@@ -86,6 +88,8 @@ export interface NpmPackageUpdateResult extends NpmPackageUpdate {
 
 export interface NpmUpdateBatchOptions {
   updates: NpmPackageUpdate[];
+  /** One-off npm registry for this batch; falls back to npm's own configuration. */
+  registry?: string;
   /** Keep the running graph alive until the caller has delivered the whole batch result. */
   reloadAfter?: Promise<void>;
 }
@@ -330,17 +334,17 @@ function runNpm(args: string[], cwd: string, timeout = 10 * 60 * 1000): Promise<
       npmCLI && /npm(?:-cli)?\.(?:c?js|mjs)$/.test(npmCLI)
         ? { command: process.execPath, args: [npmCLI, ...args], shell: false }
         : process.platform === "win32"
-        ? {
-            command: process.env.ComSpec || "cmd.exe",
-            args: [
-              "/d",
-              "/s",
-              "/c",
-              `npm ${args.map((item) => `"${item.replace(/"/g, '""')}"`).join(" ")}`
-            ],
-            shell: false
-          }
-        : { command: "npm", args, shell: false };
+          ? {
+              command: process.env.ComSpec || "cmd.exe",
+              args: [
+                "/d",
+                "/s",
+                "/c",
+                `npm ${args.map((item) => `"${item.replace(/"/g, '""')}"`).join(" ")}`
+              ],
+              shell: false
+            }
+          : { command: "npm", args, shell: false };
     const child = spawn(invocation.command, invocation.args, {
       cwd,
       shell: invocation.shell,
@@ -639,6 +643,15 @@ export async function installNpmPlugin(options: InstallNpmPluginOptions): Promis
   return installNpmPluginInternal(options);
 }
 
+const NPM_REGISTRY = /^https?:\/\/[^\s"'<>]+$/;
+
+/** A per-operation registry becomes one npm CLI argument pair. */
+function registryArgs(registry?: string): string[] {
+  if (!registry) return [];
+  if (!NPM_REGISTRY.test(registry)) throw new Error(`Invalid npm registry: ${registry}`);
+  return ["--registry", registry];
+}
+
 // A runtime transaction validates the complete set after replacing legacy packages,
 // and must also be able to restore that set without rejecting intermediate versions.
 async function installNpmPluginInternal(
@@ -690,7 +703,8 @@ async function installNpmPluginInternal(
           "--no-fund",
           "--no-audit",
           "--ignore-scripts",
-          "--workspaces=false"
+          "--workspaces=false",
+          ...registryArgs(options.registry)
         ],
         targetRoot
       );
@@ -781,7 +795,8 @@ async function installNpmPluginInternal(
                 "--no-fund",
                 "--no-audit",
                 "--ignore-scripts",
-                "--workspaces=false"
+                "--workspaces=false",
+                ...registryArgs(options.registry)
               ]
             : [
                 "--prefix",

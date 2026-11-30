@@ -284,8 +284,7 @@ export interface DaemonFeaturesService {
 
 /** Fields a plugin adds to the `info/overview` payload the panel reads. */
 export type DaemonOverviewProvider = () =>
-  | Record<string, unknown>
-  | Promise<Record<string, unknown>>;
+  Record<string, unknown> | Promise<Record<string, unknown>>;
 
 export interface DaemonOverviewService {
   provide(provider: DaemonOverviewProvider): () => void;
@@ -386,6 +385,8 @@ export interface DaemonPluginsService {
     name: string;
     version?: string;
     pluginId?: string;
+    /** One-off npm registry for this install; defaults to npm's own configuration. */
+    registry?: string;
     /** Keep the reply connection alive until the caller has sent its response. */
     reloadAfter?: Promise<void>;
   }): Promise<DaemonPluginRecord>;

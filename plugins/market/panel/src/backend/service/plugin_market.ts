@@ -281,11 +281,15 @@ export function panelDependencyVersions(detail: {
 export async function fetchMarketPluginDetail(
   addr: string,
   pluginId: string,
-  version?: string
+  version?: string,
+  registry?: string
 ): Promise<MarketPluginDetail> {
   const response = await axios.get<Record<string, any>>(
     `${addr}/api/plugins/${encodeURIComponent(pluginId)}`,
-    { params: version ? { version } : {}, timeout: 15000 }
+    {
+      params: { ...(version ? { version } : {}), ...(registry ? { registry } : {}) },
+      timeout: 15000
+    }
   );
   const detail = response.data ?? {};
   const selected =

@@ -20,11 +20,13 @@ export function registerMarketCatalogue(
   const { targetInstallations, listNodes, nodeInventories } = services.inventory;
   const MAX_MARKET_ICON_BYTES = 2 * 1024 * 1024;
   const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const registry = () => marketSettings().npmRegistry || undefined;
   router.get("/plugin/list", requireAdmin, async (requestCtx) => {
     try {
       requestCtx.body = await fetchMarketPlugins(
         marketSettings().pluginMarketAddr,
-        selectedDaemon(requestCtx)
+        selectedDaemon(requestCtx),
+        registry()
       );
     } catch (error) {
       reportPluginMarketError(error);
@@ -50,13 +52,13 @@ export function registerMarketCatalogue(
         const version = requestCtx.query.version ? String(requestCtx.query.version) : undefined;
         const response = await axios.get(
           `${marketSettings().pluginMarketAddr}/api/plugins/${encodeURIComponent(pluginId)}`,
-          { params: { version }, timeout: 15000 }
+          { params: { version, ...(registry() ? { registry: registry() } : {}) }, timeout: 15000 }
         );
         const detail = response.data;
         // Also support market sources that predate the selectedVersion field.
         const selectedVersion = version
           ? detail.versions?.find((item: { version: string }) => item.version === version)
-          : detail.selectedVersion ?? detail.latestVersion;
+          : (detail.selectedVersion ?? detail.latestVersion);
         if (!selectedVersion || (selectedVersion.status && selectedVersion.status !== "approved")) {
           throw new PluginMarketError("NOT_FOUND");
         }
@@ -137,6 +139,7 @@ export function registerMarketCatalogue(
         const response = await axios.get<ArrayBuffer>(
           `${marketSettings().pluginMarketAddr}/api/plugins/${encodeURIComponent(pluginId)}/icon`,
           {
+            params: registry() ? { registry: registry() } : {},
             responseType: "arraybuffer",
             timeout: 15000,
             maxContentLength: MAX_MARKET_ICON_BYTES,
@@ -166,7 +169,8 @@ export function registerMarketCatalogue(
         const detail = await fetchMarketPluginDetail(
           marketSettings().pluginMarketAddr,
           String(query.pluginId),
-          query.version ? String(query.version) : undefined
+          query.version ? String(query.version) : undefined,
+          registry()
         );
         requestCtx.body = {
           name: detail.name,

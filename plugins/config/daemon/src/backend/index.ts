@@ -143,8 +143,10 @@ export function apply(ctx: DaemonPluginContext) {
         name?: unknown;
         pluginId?: unknown;
         version?: unknown;
+        registry?: unknown;
         updates?: NpmPackageUpdate[];
       };
+      const registry = typeof payload.registry === "string" ? payload.registry.trim() : "";
       if (
         mode === "batch" &&
         (!Array.isArray(payload.updates) ||
@@ -161,18 +163,23 @@ export function apply(ctx: DaemonPluginContext) {
         throw new Error("Invalid npm update batch.");
       const record =
         mode === "batch"
-          ? await ctx.plugins.updateBatch({ updates: payload.updates!, reloadAfter })
-          : mode === "runtime"
-          ? await ctx.plugins.runtime!.update({
-              version: String(payload.version ?? ""),
+          ? await ctx.plugins.updateBatch({
+              updates: payload.updates!,
+              ...(registry ? { registry } : {}),
               reloadAfter
             })
-          : await ctx.plugins.install({
-              name: String(payload.name ?? ""),
-              pluginId: payload.pluginId ? String(payload.pluginId) : undefined,
-              version: payload.version ? String(payload.version) : undefined,
-              reloadAfter
-            });
+          : mode === "runtime"
+            ? await ctx.plugins.runtime!.update({
+                version: String(payload.version ?? ""),
+                reloadAfter
+              })
+            : await ctx.plugins.install({
+                name: String(payload.name ?? ""),
+                pluginId: payload.pluginId ? String(payload.pluginId) : undefined,
+                version: payload.version ? String(payload.version) : undefined,
+                ...(registry ? { registry } : {}),
+                reloadAfter
+              });
       respond = () => protocol.response(routerCtx, record);
     } catch (error: any) {
       respond = () => protocol.responseError(routerCtx, error);

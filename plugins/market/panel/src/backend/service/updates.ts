@@ -32,6 +32,7 @@ export function createMarketUpdates(
   const { fetchMarketPlugins, reportPluginMarketError } = catalogue;
   const { installOnNodes, hotReload } = operations;
   const { updateBatch } = createMarketBatchUpdates(ctx, inventory, catalogue);
+  const registry = () => marketSettings().npmRegistry || undefined;
   async function runtimeUpdates(daemonId?: string) {
     const plugins: PluginUpdate[] = [];
     let checkFailed = false;
@@ -70,8 +71,8 @@ export function createMarketUpdates(
       daemonId === undefined
         ? listNodes()
         : daemonId
-        ? listNodes().filter((node) => node.daemonId === daemonId)
-        : [];
+          ? listNodes().filter((node) => node.daemonId === daemonId)
+          : [];
     await Promise.all([
       (async () => {
         if (daemonId) return;
@@ -104,11 +105,13 @@ export function createMarketUpdates(
     try {
       let marketCheckFailed = false;
       const [market, inventories, runtimes] = await Promise.all([
-        fetchMarketPlugins(marketSettings().pluginMarketAddr).catch((error) => {
-          marketCheckFailed = true;
-          ctx.logger.warn(`Failed to check plugin updates: ${error}`);
-          return [];
-        }),
+        fetchMarketPlugins(marketSettings().pluginMarketAddr, undefined, registry()).catch(
+          (error) => {
+            marketCheckFailed = true;
+            ctx.logger.warn(`Failed to check plugin updates: ${error}`);
+            return [];
+          }
+        ),
         nodeInventories(daemonId === undefined ? undefined : daemonId ? [daemonId] : []),
         runtimeUpdates(daemonId)
       ]);
@@ -250,7 +253,8 @@ export function createMarketUpdates(
     const detail = await fetchMarketPluginDetail(
       marketSettings().pluginMarketAddr,
       body.pluginId,
-      body.version
+      body.version,
+      registry()
     );
     const info = {
       pluginId: detail.id,
@@ -286,7 +290,8 @@ export function createMarketUpdates(
     }
     const { failedNodes, changedNodes, pendingNodes } = await installOnNodes(
       targets.map((target) => target.daemonId!),
-      info
+      info,
+      registry()
     );
     for (const target of targets)
       (failedNodes.includes(target.daemonId!) ? failedTargets : updatedTargets).push(target);
@@ -306,6 +311,7 @@ export function createMarketUpdates(
             name: info.name,
             pluginId: info.pluginId,
             version: info.version,
+            ...(registry() ? { registry: registry() } : {}),
             reloadAfter
           });
           updatedTargets.push(target);

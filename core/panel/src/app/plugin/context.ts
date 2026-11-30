@@ -95,6 +95,8 @@ export interface PanelSettingsDeclaration {
   /** Changes to this form require a process restart. */
   restartRequired?: boolean;
   fields(): PanelSettingField[];
+  /** Renders with remote options (for example a market-provided list) when provided. */
+  loadFields?(): Promise<PanelSettingField[]>;
   defaults?(): Record<string, unknown>;
   reset?(): void | Promise<void>;
   read(): Record<string, unknown> | Promise<Record<string, unknown>>;
@@ -267,8 +269,7 @@ export interface PanelIdentityService {
 
 /** Fields a plugin adds to `GET /api/overview`. */
 export type PanelOverviewProvider = () =>
-  | Record<string, unknown>
-  | Promise<Record<string, unknown>>;
+  Record<string, unknown> | Promise<Record<string, unknown>>;
 
 export interface PanelOverviewService {
   /**
@@ -341,6 +342,8 @@ export interface PanelPluginsService {
     name: string;
     version?: string;
     pluginId?: string;
+    /** One-off npm registry for this install; defaults to npm's own configuration. */
+    registry?: string;
     /** Delay a required process restart until the HTTP response is flushed. */
     reloadAfter?: Promise<void>;
   }): Promise<PanelPluginRecord>;

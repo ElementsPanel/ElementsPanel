@@ -15,7 +15,8 @@ export function createMarketCatalogue(ctx: PanelPluginContext, inventory: Market
   /** Load all catalogue pages within the request budget for client-side filtering. */
   async function fetchMarketPlugins(
     addr: string,
-    daemonId?: string
+    daemonId?: string,
+    registry?: string
   ): Promise<Array<Record<string, unknown>>> {
     const items: Array<Record<string, unknown>> = [];
     const seen = new Set<string>();
@@ -29,7 +30,7 @@ export function createMarketCatalogue(ctx: PanelPluginContext, inventory: Market
           items?: Array<Record<string, unknown>>;
           total?: unknown;
         }>(`${addr}/api/plugins`, {
-          params: { page, pageSize: MARKET_PAGE_SIZE },
+          params: { page, pageSize: MARKET_PAGE_SIZE, ...(registry ? { registry } : {}) },
           timeout: Math.max(1000, Math.min(MARKET_PAGE_TIMEOUT_MS, deadline - Date.now())),
           maxContentLength: MAX_MARKET_PAGE_BYTES,
           maxBodyLength: MAX_MARKET_PAGE_BYTES
@@ -91,14 +92,14 @@ export function createMarketCatalogue(ctx: PanelPluginContext, inventory: Market
   ): never {
     const reason =
       error instanceof PluginMarketError
-        ? error.reason ?? (error as { message?: string }).message
+        ? (error.reason ?? (error as { message?: string }).message)
         : axios.isAxiosError(error) && error.response?.status === 404
-        ? "NOT_FOUND"
-        : axios.isAxiosError(error) && error.response?.status === 409
-        ? "INCOMPATIBLE"
-        : axios.isAxiosError(error)
-        ? "UNREACHABLE"
-        : fallback;
+          ? "NOT_FOUND"
+          : axios.isAxiosError(error) && error.response?.status === 409
+            ? "INCOMPATIBLE"
+            : axios.isAxiosError(error)
+              ? "UNREACHABLE"
+              : fallback;
     if (reason === "NPM_FAILED")
       ctx.logger.warn(`Plugin market npm operation failed: ${String(error)}`);
     const messages: Record<string, string> = {

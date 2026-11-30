@@ -16,7 +16,8 @@ export function createMarketOperations(ctx: PanelPluginContext, inventory: Marke
   const { installedPlugins, requestedNodes, targetInstallations } = inventory;
   async function installOnNodes(
     daemonIds: readonly string[],
-    info: MarketInstallInfo
+    info: MarketInstallInfo,
+    registry?: string
   ): Promise<{ failedNodes: string[]; changedNodes: string[]; pendingNodes: string[] }> {
     const failedNodes: string[] = [];
     const changedNodes: string[] = [];
@@ -30,7 +31,12 @@ export function createMarketOperations(ctx: PanelPluginContext, inventory: Marke
       try {
         const result = await new ctx.remote.Request(node).request(
           "plugin/npm/install",
-          { name: info.name, pluginId: info.pluginId, version: info.version },
+          {
+            name: info.name,
+            pluginId: info.pluginId,
+            version: info.version,
+            ...(registry ? { registry } : {})
+          },
           10 * 60 * 1000
         );
         if (result?.result?.application === "pending") pendingNodes.push(daemonId);
@@ -126,10 +132,12 @@ export function createMarketOperations(ctx: PanelPluginContext, inventory: Marke
   }
 
   async function install(body: Record<string, unknown>, reloadAfter: Promise<void>) {
+    const registry = marketSettings().npmRegistry || undefined;
     const detail = await fetchMarketPluginDetail(
       marketSettings().pluginMarketAddr,
       String(body.pluginId),
-      body.version ? String(body.version) : undefined
+      body.version ? String(body.version) : undefined,
+      registry
     );
     const daemonIds = requestedNodes(body.daemonIds);
     const sides = detail.selectedVersion.sides;
@@ -153,7 +161,7 @@ export function createMarketOperations(ctx: PanelPluginContext, inventory: Marke
     // Finish node requests before a panel foundation reload replaces their connections.
     const { failedNodes, changedNodes, pendingNodes } =
       sides.includes("daemon") && daemonIds.length
-        ? await installOnNodes(daemonIds, info)
+        ? await installOnNodes(daemonIds, info, registry)
         : { failedNodes: [], changedNodes: [], pendingNodes: [] };
     if (changedNodes.length) changedSides.push("daemon");
     if (installPanel) {
@@ -161,6 +169,7 @@ export function createMarketOperations(ctx: PanelPluginContext, inventory: Marke
         name: detail.name,
         pluginId: detail.id,
         version: detail.selectedVersion.version,
+        ...(registry ? { registry } : {}),
         reloadAfter
       });
       changedSides.push("panel");
@@ -179,8 +188,8 @@ export function createMarketOperations(ctx: PanelPluginContext, inventory: Marke
           ? readRemoteInstalls(info.pluginId).find((item) => daemonIds.includes(item.daemonId))
               ?.version
           : body.panel === true
-          ? installedPlugins().find((item) => item.pluginId === info.pluginId)?.panelVersion
-          : installedPlugins().find((item) => item.pluginId === info.pluginId)?.version,
+            ? installedPlugins().find((item) => item.pluginId === info.pluginId)?.panelVersion
+            : installedPlugins().find((item) => item.pluginId === info.pluginId)?.version,
       failedNodes
     };
   }
@@ -225,8 +234,8 @@ export function createMarketOperations(ctx: PanelPluginContext, inventory: Marke
     const targetedVersion = !removePanel
       ? installations.find((item) => failedNodes.includes(item.daemonId))?.version
       : query.panel === "true"
-      ? remaining?.panelVersion
-      : remaining?.version;
+        ? remaining?.panelVersion
+        : remaining?.version;
     return {
       removed: query.panel !== undefined ? !targetedVersion : !remaining,
       installedVersion: targetedVersion,

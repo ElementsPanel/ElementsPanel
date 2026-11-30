@@ -105,7 +105,7 @@ function ensureDaemonPluginService() {
   ctx.set("plugins", {
     runtime: {
       get installed() {
-        return runtime ? npmRuntimePackage("daemon") ?? null : null;
+        return runtime ? (npmRuntimePackage("daemon") ?? null) : null;
       },
       async check() {
         if (!runtime || !canRestartProcess()) return null;
@@ -347,6 +347,7 @@ export function installDaemonNpmPlugin(options: {
   name: string;
   version?: string;
   pluginId?: string;
+  registry?: string;
   reloadAfter?: Promise<void>;
 }) {
   return change(async () => {
@@ -395,6 +396,7 @@ export function updateDaemonNpmBatch(
             name: update.name,
             pluginId: update.pluginId,
             version: update.version,
+            registry: options.registry,
             side: "daemon"
           });
           restartOnly = changed = true;
@@ -614,10 +616,10 @@ function changedRecord(id: string, failure?: string): DaemonPluginRecord {
     failure || record.state === "failed"
       ? "failed"
       : record.state === "restart-required"
-      ? "restart-required"
-      : ["pending", "loading", "unloading"].includes(record.state)
-      ? "pending"
-      : "applied";
+        ? "restart-required"
+        : ["pending", "loading", "unloading"].includes(record.state)
+          ? "pending"
+          : "applied";
   return { ...record, result: { saved: true, application, error: failure || record.error } };
 }
 

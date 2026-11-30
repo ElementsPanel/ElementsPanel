@@ -4,6 +4,7 @@ import { remove } from "cosmokit";
 import {
   resetSettingsDeclarations,
   settingsFields,
+  settingsFieldsAsync,
   writeSettingsDeclarations
 } from "../../../shared/settings";
 import type {
@@ -59,7 +60,7 @@ export class SettingsFormService extends Service implements PanelSettingsFormSer
     }
     return {
       id,
-      fields: settingsFields(forms),
+      fields: await settingsFieldsAsync(forms),
       values: Object.assign({}, ...(await Promise.all(forms.map((form) => form.read()))))
     };
   }
