@@ -284,7 +284,8 @@ export interface DaemonFeaturesService {
 
 /** Fields a plugin adds to the `info/overview` payload the panel reads. */
 export type DaemonOverviewProvider = () =>
-  Record<string, unknown> | Promise<Record<string, unknown>>;
+  | Record<string, unknown>
+  | Promise<Record<string, unknown>>;
 
 export interface DaemonOverviewService {
   provide(provider: DaemonOverviewProvider): () => void;

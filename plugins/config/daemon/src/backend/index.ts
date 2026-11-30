@@ -169,17 +169,17 @@ export function apply(ctx: DaemonPluginContext) {
               reloadAfter
             })
           : mode === "runtime"
-            ? await ctx.plugins.runtime!.update({
-                version: String(payload.version ?? ""),
-                reloadAfter
-              })
-            : await ctx.plugins.install({
-                name: String(payload.name ?? ""),
-                pluginId: payload.pluginId ? String(payload.pluginId) : undefined,
-                version: payload.version ? String(payload.version) : undefined,
-                ...(registry ? { registry } : {}),
-                reloadAfter
-              });
+          ? await ctx.plugins.runtime!.update({
+              version: String(payload.version ?? ""),
+              reloadAfter
+            })
+          : await ctx.plugins.install({
+              name: String(payload.name ?? ""),
+              pluginId: payload.pluginId ? String(payload.pluginId) : undefined,
+              version: payload.version ? String(payload.version) : undefined,
+              ...(registry ? { registry } : {}),
+              reloadAfter
+            });
       respond = () => protocol.response(routerCtx, record);
     } catch (error: any) {
       respond = () => protocol.responseError(routerCtx, error);

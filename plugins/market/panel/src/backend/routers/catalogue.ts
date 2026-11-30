@@ -58,7 +58,7 @@ export function registerMarketCatalogue(
         // Also support market sources that predate the selectedVersion field.
         const selectedVersion = version
           ? detail.versions?.find((item: { version: string }) => item.version === version)
-          : (detail.selectedVersion ?? detail.latestVersion);
+          : detail.selectedVersion ?? detail.latestVersion;
         if (!selectedVersion || (selectedVersion.status && selectedVersion.status !== "approved")) {
           throw new PluginMarketError("NOT_FOUND");
         }

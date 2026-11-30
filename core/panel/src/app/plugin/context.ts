@@ -279,7 +279,8 @@ export interface PanelIdentityService {
 
 /** Fields a plugin adds to `GET /api/overview`. */
 export type PanelOverviewProvider = () =>
-  Record<string, unknown> | Promise<Record<string, unknown>>;
+  | Record<string, unknown>
+  | Promise<Record<string, unknown>>;
 
 export interface PanelOverviewService {
   /**

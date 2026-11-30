@@ -334,17 +334,17 @@ function runNpm(args: string[], cwd: string, timeout = 10 * 60 * 1000): Promise<
       npmCLI && /npm(?:-cli)?\.(?:c?js|mjs)$/.test(npmCLI)
         ? { command: process.execPath, args: [npmCLI, ...args], shell: false }
         : process.platform === "win32"
-          ? {
-              command: process.env.ComSpec || "cmd.exe",
-              args: [
-                "/d",
-                "/s",
-                "/c",
-                `npm ${args.map((item) => `"${item.replace(/"/g, '""')}"`).join(" ")}`
-              ],
-              shell: false
-            }
-          : { command: "npm", args, shell: false };
+        ? {
+            command: process.env.ComSpec || "cmd.exe",
+            args: [
+              "/d",
+              "/s",
+              "/c",
+              `npm ${args.map((item) => `"${item.replace(/"/g, '""')}"`).join(" ")}`
+            ],
+            shell: false
+          }
+        : { command: "npm", args, shell: false };
     const child = spawn(invocation.command, invocation.args, {
       cwd,
       shell: invocation.shell,

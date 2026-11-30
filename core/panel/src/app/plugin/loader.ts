@@ -134,7 +134,7 @@ function ensurePanelPluginService() {
   ctx.set("plugins", {
     runtime: {
       get installed() {
-        return runtime ? (npmRuntimePackage("panel") ?? null) : null;
+        return runtime ? npmRuntimePackage("panel") ?? null : null;
       },
       async check() {
         if (!runtime || !canRestartProcess()) return null;
@@ -723,10 +723,10 @@ function changedRecord(id: string, failure?: string): PanelPluginRecord {
     failure || record.state === "failed"
       ? "failed"
       : record.state === "restart-required"
-        ? "restart-required"
-        : ["pending", "loading", "unloading"].includes(record.state)
-          ? "pending"
-          : "applied";
+      ? "restart-required"
+      : ["pending", "loading", "unloading"].includes(record.state)
+      ? "pending"
+      : "applied";
   return { ...record, result: { saved: true, application, error: failure || record.error } };
 }
 

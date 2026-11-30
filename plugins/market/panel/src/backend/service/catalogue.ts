@@ -92,14 +92,14 @@ export function createMarketCatalogue(ctx: PanelPluginContext, inventory: Market
   ): never {
     const reason =
       error instanceof PluginMarketError
-        ? (error.reason ?? (error as { message?: string }).message)
+        ? error.reason ?? (error as { message?: string }).message
         : axios.isAxiosError(error) && error.response?.status === 404
-          ? "NOT_FOUND"
-          : axios.isAxiosError(error) && error.response?.status === 409
-            ? "INCOMPATIBLE"
-            : axios.isAxiosError(error)
-              ? "UNREACHABLE"
-              : fallback;
+        ? "NOT_FOUND"
+        : axios.isAxiosError(error) && error.response?.status === 409
+        ? "INCOMPATIBLE"
+        : axios.isAxiosError(error)
+        ? "UNREACHABLE"
+        : fallback;
     if (reason === "NPM_FAILED")
       ctx.logger.warn(`Plugin market npm operation failed: ${String(error)}`);
     const messages: Record<string, string> = {

@@ -71,8 +71,8 @@ export function createMarketUpdates(
       daemonId === undefined
         ? listNodes()
         : daemonId
-          ? listNodes().filter((node) => node.daemonId === daemonId)
-          : [];
+        ? listNodes().filter((node) => node.daemonId === daemonId)
+        : [];
     await Promise.all([
       (async () => {
         if (daemonId) return;

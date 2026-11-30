@@ -188,8 +188,8 @@ export function createMarketOperations(ctx: PanelPluginContext, inventory: Marke
           ? readRemoteInstalls(info.pluginId).find((item) => daemonIds.includes(item.daemonId))
               ?.version
           : body.panel === true
-            ? installedPlugins().find((item) => item.pluginId === info.pluginId)?.panelVersion
-            : installedPlugins().find((item) => item.pluginId === info.pluginId)?.version,
+          ? installedPlugins().find((item) => item.pluginId === info.pluginId)?.panelVersion
+          : installedPlugins().find((item) => item.pluginId === info.pluginId)?.version,
       failedNodes
     };
   }
@@ -234,8 +234,8 @@ export function createMarketOperations(ctx: PanelPluginContext, inventory: Marke
     const targetedVersion = !removePanel
       ? installations.find((item) => failedNodes.includes(item.daemonId))?.version
       : query.panel === "true"
-        ? remaining?.panelVersion
-        : remaining?.version;
+      ? remaining?.panelVersion
+      : remaining?.version;
     return {
       removed: query.panel !== undefined ? !targetedVersion : !remaining,
       installedVersion: targetedVersion,
