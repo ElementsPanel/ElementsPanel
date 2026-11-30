@@ -8,4 +8,4 @@
 - 不要随随便便一些小改动就加 Test
 - 注释统一英文，且要精简
 - 全站 Vuetify 弹窗标题统一使用 `<VCard :title="t('xxx')">` 形式
-- 在进行完一批更改后，记得跑一遍 Prettier 格式化
+- 要保证 .github 文件夹内的 `webpack.yml` Workflow 能跑通
