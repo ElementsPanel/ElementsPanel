@@ -28,21 +28,22 @@ export function registerMarketSettings(ctx: PanelPluginContext) {
     return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
   }
 
-  /** Empty means the market default; otherwise require an http(s) registry root. */
+  const invalidRegistry = () =>
+    Object.assign(new Error(ctx.i18n.$t("TXT_CODE_PLUGIN_MARKET_REGISTRY_INVALID")), {
+      status: 400
+    });
+
+  /** Empty means the market default. */
   function normalizeNpmRegistry(value: unknown): string {
     const raw = String(value ?? "")
       .trim()
       .replace(/\/+$/, "");
     if (!raw) return "";
-    const invalid = () =>
-      Object.assign(new Error(ctx.i18n.$t("TXT_CODE_PLUGIN_MARKET_REGISTRY_INVALID")), {
-        status: 400
-      });
     let parsed: URL;
     try {
       parsed = new URL(raw);
     } catch {
-      throw invalid();
+      throw invalidRegistry();
     }
     if (
       (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
@@ -51,114 +52,124 @@ export function registerMarketSettings(ctx: PanelPluginContext) {
       parsed.username ||
       parsed.password
     ) {
-      throw invalid();
+      throw invalidRegistry();
     }
     return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
   }
 
   type RegistryEntry = { url: string; name: string };
 
-  async function marketRegistries(): Promise<{
-    ok: boolean;
+  function registryUrl(value: unknown): string {
+    if (typeof value !== "string") return "";
+    try {
+      return normalizeNpmRegistry(value);
+    } catch {
+      return "";
+    }
+  }
+
+  async function marketRegistries(addr: string): Promise<{
     registries: RegistryEntry[];
     default: string;
   }> {
-    const addr = marketSettings().pluginMarketAddr;
-    if (!addr) return { ok: false, registries: [], default: "" };
+    if (!addr) return { registries: [], default: "" };
     try {
       const response = await axios.get<{ registries?: unknown; default?: unknown }>(
         `${addr}/api/registries`,
         { timeout: 5000 }
       );
       const values = response.data?.registries;
-      const registries: RegistryEntry[] = [];
+      const registries = new Map<string, RegistryEntry>();
       for (const value of Array.isArray(values) ? values : []) {
         // Older markets return bare URLs; newer ones include a display name.
-        if (typeof value === "string") {
-          if (!registries.some((entry) => entry.url === value))
-            registries.push({ url: value, name: "" });
-          continue;
-        }
-        if (!value || typeof value !== "object") continue;
-        const url = (value as { url?: unknown }).url;
-        const name = (value as { name?: unknown }).name;
-        if (typeof url !== "string" || registries.some((entry) => entry.url === url)) continue;
-        registries.push({ url, name: typeof name === "string" ? name : "" });
+        const entry = typeof value === "string" ? { url: value } : value;
+        if (!entry || typeof entry !== "object") continue;
+        const { url: rawUrl, name } = entry as { url?: unknown; name?: unknown };
+        const url = registryUrl(rawUrl);
+        if (!url || registries.has(url)) continue;
+        registries.set(url, { url, name: typeof name === "string" ? name : "" });
       }
-      const marketDefault = typeof response.data?.default === "string" ? response.data.default : "";
-      return { ok: true, registries, default: marketDefault };
+      return { registries: [...registries.values()], default: registryUrl(response.data?.default) };
     } catch (error) {
       ctx.logger.warn(`Failed to read the npm sources from the plugin market: ${error}`);
-      return { ok: false, registries: [], default: "" };
+      throw Object.assign(new Error(ctx.i18n.$t("TXT_CODE_PLUGIN_MARKET_UNREACHABLE")), {
+        status: 502
+      });
     }
   }
 
-  /** Keep an explicit choice; otherwise follow the market's default source. */
-  function selectRegistry(registries: RegistryEntry[], marketDefault: string): string {
-    const current = marketSettings().npmRegistry ?? "";
-    if (registries.some((entry) => entry.url === current)) return current;
-    if (marketDefault && registries.some((entry) => entry.url === marketDefault))
-      return marketDefault;
-    return registries[0]?.url ?? "";
-  }
-
-  function buildFields(registries: RegistryEntry[]) {
-    const current = marketSettings().npmRegistry ?? "";
+  function registryOptions(registries: RegistryEntry[], current: string) {
     const options = registries.map((entry) => ({
       value: entry.url,
       label: entry.name || entry.url
     }));
-    // Keep a stored value visible while the market is unreachable.
+    // Render saved sources before options arrive and when the market is unavailable.
     if (current && !options.some((item) => item.value === current))
       options.push({ value: current, label: current });
-    return [
+    return options;
+  }
+
+  async function loadRegistryOptions(key: string) {
+    if (key !== "npmRegistry") return null;
+    const { pluginMarketAddr: addr, npmRegistry: previous = "" } = marketSettings();
+    const { registries, default: marketDefault } = await marketRegistries(addr);
+    return ctx.plugins.runExclusive(async () => {
+      const settings = marketSettings();
+      if (settings.pluginMarketAddr !== addr) return null;
+      let current = settings.npmRegistry ?? "";
+      if (current === previous) {
+        const urls = registries.map((entry) => entry.url);
+        const selected =
+          [registryUrl(current), marketDefault].find((url) => urls.includes(url)) ??
+          urls[0] ??
+          current;
+        if (selected !== current) {
+          try {
+            await saveMarketSettings(ctx, { ...settings, npmRegistry: selected });
+            current = selected;
+          } catch (error) {
+            ctx.logger.warn(`Failed to save the selected plugin source: ${error}`);
+          }
+        }
+      }
+      return { options: registryOptions(registries, current), value: current };
+    });
+  }
+
+  async function writeMarketSettings(values: Record<string, unknown>) {
+    const settings = marketSettings();
+    const next = { ...settings };
+    // Validate only changed URLs so legacy values cannot block unrelated settings.
+    if (values.pluginMarketAddr != null && values.pluginMarketAddr !== settings.pluginMarketAddr)
+      next.pluginMarketAddr = normalizePluginMarketAddr(values.pluginMarketAddr);
+    if (values.npmRegistry !== undefined && values.npmRegistry !== settings.npmRegistry) {
+      next.npmRegistry = normalizeNpmRegistry(values.npmRegistry);
+      if (next.npmRegistry && next.npmRegistry !== registryUrl(settings.npmRegistry)) {
+        const { registries } = await marketRegistries(settings.pluginMarketAddr);
+        if (!registries.some((entry) => entry.url === next.npmRegistry)) throw invalidRegistry();
+      }
+    }
+    await saveMarketSettings(ctx, next);
+  }
+
+  ctx.settingsForm.declare({
+    defaults: () => ({ ...new MarketSettings() }),
+    fields: () => [
       {
         key: "pluginMarketAddr",
-        type: "string" as const,
+        type: "string",
         title: ctx.i18n.$t("TXT_CODE_PLUGIN_MARKET_ADDR"),
         description: ctx.i18n.$t("TXT_CODE_PLUGIN_MARKET_ADDR_DESC")
       },
       {
         key: "npmRegistry",
-        type: "select" as const,
+        type: "select",
         title: ctx.i18n.$t("TXT_CODE_PLUGIN_MARKET_REGISTRY"),
-        options
+        asyncOptions: true,
+        options: registryOptions([], marketSettings().npmRegistry ?? "")
       }
-    ];
-  }
-
-  /** Auto-select the market default when the source list changes. */
-  async function loadMarketFields() {
-    const { ok, registries, default: marketDefault } = await marketRegistries();
-    if (ok) {
-      const selected = selectRegistry(registries, marketDefault);
-      const settings = marketSettings();
-      if ((settings.npmRegistry ?? "") !== selected) {
-        settings.npmRegistry = selected;
-        try {
-          await saveMarketSettings(ctx);
-        } catch (error) {
-          ctx.logger.warn(`Failed to save the selected plugin source: ${error}`);
-        }
-      }
-    }
-    return buildFields(registries);
-  }
-
-  async function writeMarketSettings(values: Record<string, unknown>) {
-    const settings = marketSettings();
-    // Validate only changed URLs so legacy values cannot block unrelated settings.
-    if (values.pluginMarketAddr != null && values.pluginMarketAddr !== settings.pluginMarketAddr)
-      settings.pluginMarketAddr = normalizePluginMarketAddr(values.pluginMarketAddr);
-    if (values.npmRegistry !== undefined && values.npmRegistry !== settings.npmRegistry)
-      settings.npmRegistry = normalizeNpmRegistry(values.npmRegistry);
-    await saveMarketSettings(ctx);
-  }
-
-  ctx.settingsForm.declare({
-    defaults: () => ({ ...new MarketSettings() }),
-    fields: () => buildFields([]),
-    loadFields: loadMarketFields,
+    ],
+    loadOptions: loadRegistryOptions,
     read: () => ({ ...marketSettings() }),
     write: writeMarketSettings
   });

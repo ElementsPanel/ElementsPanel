@@ -64,8 +64,10 @@ export interface PanelSettingField {
   max?: number;
   /** `number`: optionally render as a slider. */
   control?: "slider";
-  /** `select`: the allowed values. */
+  /** `select`: choices available when the form renders. */
   options?: PanelSettingOption[];
+  /** `select`: load string choices through the form's option provider. */
+  asyncOptions?: boolean;
   /** `string`: render as a password input. */
   secret?: boolean;
   /** `string`: offer the installed file manager's upload dialog. */
@@ -89,6 +91,12 @@ export interface PanelSettingField {
   required?: boolean;
 }
 
+export interface PanelSettingOptions {
+  options: PanelSettingOption[];
+  /** The saved value if loading options also reconciled the selection. */
+  value?: string;
+}
+
 /** Resolve fields per request so their translated labels follow the active language. */
 export interface PanelSettingsDeclaration {
   page?(): PluginSettingsPage;
@@ -97,6 +105,7 @@ export interface PanelSettingsDeclaration {
   fields(): PanelSettingField[];
   /** Renders with remote options (for example a market-provided list) when provided. */
   loadFields?(): Promise<PanelSettingField[]>;
+  loadOptions?(key: string): Promise<PanelSettingOptions | null>;
   defaults?(): Record<string, unknown>;
   reset?(): void | Promise<void>;
   read(): Record<string, unknown> | Promise<Record<string, unknown>>;
@@ -142,6 +151,7 @@ export interface PanelSettingsFormService {
   canReset(id: string): boolean;
   /** One plugin's fields and values, or `null` when it declared nothing. */
   read(id: string): Promise<PanelSettingsSchema | null>;
+  readOptions(id: string, key: string): Promise<PanelSettingOptions | null>;
   /** Hands `values` to that plugin's own `write()`. */
   write(id: string, values: Record<string, unknown>): Promise<PluginChangeResult>;
   reset(id: string): Promise<PluginChangeResult>;

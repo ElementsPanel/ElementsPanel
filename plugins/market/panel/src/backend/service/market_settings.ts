@@ -54,6 +54,7 @@ export function marketSettings(): MarketSettings {
   return settings;
 }
 
-export async function saveMarketSettings(ctx: PanelPluginContext) {
-  await ctx.storage.getStorage().store(CATEGORY, ID, settings);
+export async function saveMarketSettings(ctx: PanelPluginContext, next = settings) {
+  await ctx.storage.getStorage().store(CATEGORY, ID, next);
+  settings = next;
 }

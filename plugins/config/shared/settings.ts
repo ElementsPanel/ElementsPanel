@@ -5,11 +5,14 @@ import {
   type PluginSettingsPage
 } from "mcsmanager-common";
 
+type DeclaredSettingField = PluginSettingField & { asyncOptions?: boolean };
+
 interface SettingsDeclaration {
   page?(): PluginSettingsPage;
   restartRequired?: boolean;
-  fields(): PluginSettingField[];
-  loadFields?(): Promise<PluginSettingField[]>;
+  fields(): DeclaredSettingField[];
+  loadFields?(): Promise<DeclaredSettingField[]>;
+  loadOptions?(key: string): Promise<unknown>;
   read(): Record<string, unknown> | Promise<Record<string, unknown>>;
   write(values: Record<string, unknown>): void | Promise<void>;
   defaults?(): Record<string, unknown>;
@@ -62,6 +65,20 @@ function fieldValues(fields: PluginSettingField[], values: Record<string, unknow
   return result;
 }
 
+function validateSettings(
+  form: SettingsDeclaration,
+  fields: DeclaredSettingField[],
+  values: Record<string, unknown>
+) {
+  // The plugin writer checks membership for choices loaded asynchronously.
+  const rules = form.loadOptions
+    ? fields.map((field) =>
+        field.type === "select" && field.asyncOptions ? { ...field, type: "string" } : field
+      )
+    : fields;
+  validatePluginSettings(rules, values);
+}
+
 async function applyDeclarations(
   forms: SettingsDeclaration[],
   operations: Array<() => void | Promise<void>>,
@@ -103,7 +120,7 @@ export async function writeSettingsDeclarations(
   }> = [];
   for (const form of forms) {
     const fields = form.loadFields ? await form.loadFields() : form.fields();
-    validatePluginSettings(fields, values);
+    validateSettings(form, fields, values);
     sections.push({
       form,
       fields,
@@ -142,7 +159,7 @@ export async function resetSettingsDeclarations(forms: SettingsDeclaration[]) {
     if (!form.defaults) throw new Error("Plugin does not provide default settings.");
     const fields = form.loadFields ? await form.loadFields() : form.fields();
     const values = fieldValues(fields, form.defaults());
-    validatePluginSettings(fields, values);
+    validateSettings(form, fields, values);
     operations.push(() => form.write(values));
   }
   return applyDeclarations(forms, operations);

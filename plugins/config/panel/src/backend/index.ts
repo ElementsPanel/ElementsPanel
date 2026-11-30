@@ -116,6 +116,16 @@ export function apply(ctx: PanelPluginContext) {
     requestCtx.body = await settingsForm.read(String(requestCtx.request.query.id ?? ""));
   });
 
+  router.get(
+    "/settings/options",
+    requireAdmin,
+    ctx.middleware.validator({ query: { id: String, key: String } }),
+    async (requestCtx: Koa.ParameterizedContext) => {
+      const { id, key } = requestCtx.request.query;
+      requestCtx.body = await settingsForm.readOptions(String(id), String(key));
+    }
+  );
+
   router.put(
     "/settings",
     requireAdmin,

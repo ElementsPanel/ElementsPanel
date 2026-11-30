@@ -206,6 +206,7 @@ const {
   resetCandidate,
   resetConfirmOpen,
   loadSchema,
+  loadSettingOptions,
   saveSettings,
   requestResetContextPluginSettings,
   confirmResetSettings
@@ -696,6 +697,7 @@ watch([selectedScope, currentId, selectedNodeId, pluginGroupsLoading], syncRoute
               :fields="schema.fields"
               :values="schema.values"
               :saved-values="savedValues"
+              :load-options="loadSettingOptions"
               @save="saveSettings"
             />
           </div>

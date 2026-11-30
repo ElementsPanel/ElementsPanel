@@ -2,13 +2,14 @@
 import { computed, watch } from "vue";
 import { VBadge, VTab, VTabs } from "vuetify/components";
 import { t } from "@elementspanel/epanel-plugin-i18n";
-import type { SettingField } from "../api";
+import type { LoadSettingOptions, SettingField } from "../api";
 import SchemaForm from "./SchemaForm.vue";
 
 const props = defineProps<{
   fields: SettingField[];
   values: Record<string, unknown>;
   savedValues?: Record<string, unknown>;
+  loadOptions?: LoadSettingOptions;
   page: string;
   navigationTarget?: HTMLElement | null;
 }>();
@@ -83,6 +84,7 @@ const modified = (fields: SettingField[]) =>
     :fields="currentFields"
     :values="values"
     :saved-values="savedValues"
+    :load-options="loadOptions"
     @save="emit('save')"
   />
 </template>

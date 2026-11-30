@@ -65,6 +65,17 @@ export class SettingsFormService extends Service implements PanelSettingsFormSer
     };
   }
 
+  async readOptions(id: string, key: string) {
+    const form = this.forms(id).find(
+      (form) =>
+        form.loadOptions &&
+        form
+          .fields()
+          .some((field) => field.type === "select" && field.asyncOptions && field.key === key)
+    );
+    return form?.loadOptions?.(key) ?? null;
+  }
+
   async write(id: string, values: Record<string, unknown>): Promise<PluginChangeResult> {
     const forms = this.forms(id);
     if (!forms.length) return (await this.ctx.plugins.configure(id, values)).result!;

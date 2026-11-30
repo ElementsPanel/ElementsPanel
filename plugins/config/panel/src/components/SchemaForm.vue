@@ -5,7 +5,7 @@ import type { FrontendFileManagerService } from "@elements-panel/sdk";
 import { usePluginService } from "@elements-panel/sdk";
 import { router } from "@elementspanel/epanel-plugin-console/config/router";
 import { t } from "@elementspanel/epanel-plugin-i18n";
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import {
   VBtn,
   VCard,
@@ -21,12 +21,13 @@ import {
   VTextField,
   VTextarea
 } from "vuetify/components";
-import type { SettingField } from "../api";
+import type { LoadSettingOptions, SettingField, SettingOption } from "../api";
 
 const props = defineProps<{
   fields: SettingField[];
   values: Record<string, unknown>;
   savedValues?: Record<string, unknown>;
+  loadOptions?: LoadSettingOptions;
   nested?: boolean;
 }>();
 
@@ -61,6 +62,40 @@ const savedItem = (field: SettingField, index: number): Record<string, unknown> 
 const fileManager = computed(() => usePluginService<FrontendFileManagerService>("file"));
 
 const uploading = reactive(new Set<string>());
+
+const selectOptions = reactive(
+  new WeakMap<SettingField, { items?: SettingOption[]; loading?: boolean; error?: string }>()
+);
+const optionsRequest = new AbortController();
+onUnmounted(() => optionsRequest.abort());
+
+const loadSelectOptions = async (field: SettingField) => {
+  if (!field.asyncOptions || !field.key || !props.loadOptions) return;
+  const state = selectOptions.get(field);
+  if (state?.items || state?.loading) return;
+  selectOptions.set(field, { loading: true });
+  const { signal } = optionsRequest;
+  try {
+    const items = await props.loadOptions(field.key, signal);
+    if (!signal.aborted) selectOptions.set(field, { items });
+  } catch (error) {
+    if (!signal.aborted)
+      selectOptions.set(field, {
+        error: error instanceof Error ? error.message : String(error)
+      });
+  }
+};
+
+watch(
+  () =>
+    props.fields.filter((field) => field.type === "select" && field.asyncOptions && visible(field)),
+  (fields, previous) => {
+    for (const field of fields) {
+      if (!previous?.includes(field)) void loadSelectOptions(field);
+    }
+  },
+  { immediate: true }
+);
 
 const set = (field: SettingField, value: unknown) => {
   if (field.key) props.values[field.key] = value;
@@ -390,13 +425,22 @@ const open = (field: SettingField) => {
           v-else-if="field.type === 'select'"
           :model-value="values[field.key!]"
           class="setting-control setting-control-wide"
-          :items="field.options || []"
+          :aria-label="field.title"
+          :items="selectOptions.get(field)?.items ?? field.options ?? []"
           item-title="label"
           item-value="value"
-          hide-details
+          :loading="selectOptions.get(field)?.loading"
+          :error-messages="selectOptions.get(field)?.error"
+          :hide-details="!selectOptions.get(field)?.error"
+          @update:menu="$event && loadSelectOptions(field)"
           @update:model-value="set(field, $event)"
         >
-          <template #no-data><Empty :icon="false" compact /></template>
+          <template #no-data>
+            <div v-if="selectOptions.get(field)?.loading" class="pa-3">
+              {{ t("TXT_CODE_COMMON_LOADING_DATA") }}
+            </div>
+            <Empty v-else :icon="false" compact />
+          </template>
         </VSelect>
       </div>
     </template>

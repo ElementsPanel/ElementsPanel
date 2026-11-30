@@ -2,6 +2,7 @@ import { t } from "@elementspanel/epanel-plugin-i18n";
 import { computed, onUnmounted, ref, watch, type Ref } from "vue";
 import {
   pluginSettings,
+  pluginSettingOptions,
   nodePluginSettings,
   updatePluginSettings,
   updateNodePluginSettings,
@@ -9,6 +10,7 @@ import {
   resetNodePluginSettings,
   type PluginRecord,
   type NodePluginRecord,
+  type LoadSettingOptions,
   type SettingsSchema,
   type PluginChangeResult
 } from "../api";
@@ -108,18 +110,49 @@ export function usePluginSettings(options: Options) {
     }
   };
 
+  const loadSettingOptions: LoadSettingOptions = async (key, signal) => {
+    const target = schema.value;
+    if (!target || scope.value !== "panel") return;
+    const { value: result } = await pluginSettingOptions().execute({
+      params: { id: target.id, key },
+      signal
+    });
+    if (!result || signal.aborted || schema.value !== target) return;
+    const baseline = savedValues.value;
+    if (baseline && result.value !== undefined) {
+      if (target.values[key] === baseline[key]) target.values[key] = result.value;
+      savedSettings.value = JSON.stringify({ ...baseline, [key]: result.value });
+    }
+    return result.options;
+  };
+
   const saveSettings = async () => {
     if (!schema.value || savingSettings.value) return;
     const targetSchema = schema.value;
     const targetScope = scope.value;
     const targetNode = selectedNodeId.value;
     const targetId = targetSchema.id;
-    const submittedSettings = JSON.stringify(targetSchema.values);
+    const submitted = JSON.parse(JSON.stringify(targetSchema.values)) as Record<string, unknown>;
+    const values = { ...submitted };
+    const unchangedOptionKeys: string[] = [];
     savingSettings.value = true;
     const reloadPanel = targetScope === "panel" && ["i18n", "console"].includes(targetId);
     try {
-      const values = JSON.parse(submittedSettings) as Record<string, unknown>;
       if (targetScope === "panel") {
+        // An options request may reconcile the saved selection while this form is open.
+        for (const field of targetSchema.fields) {
+          const key = field.key;
+          if (
+            key &&
+            field.type === "select" &&
+            field.asyncOptions &&
+            !field.required &&
+            submitted[key] === savedValues.value?.[key]
+          ) {
+            unchangedOptionKeys.push(key);
+            delete values[key];
+          }
+        }
         const { execute } = updatePluginSettings();
         recordResult((await execute({ params: { id: targetId }, data: values })).value);
       } else {
@@ -145,8 +178,11 @@ export function usePluginSettings(options: Options) {
       }
       if (!lastResult.value || lastResult.value.application === "applied")
         notify(t("TXT_CODE_COMMON_UPDATE_SUCCESSFUL"), "success");
-      const editedDuringSave = JSON.stringify(targetSchema.values) !== submittedSettings;
-      if (schema.value === targetSchema) savedSettings.value = submittedSettings;
+      if (schema.value === targetSchema) {
+        for (const key of unchangedOptionKeys) submitted[key] = savedValues.value?.[key];
+        savedSettings.value = JSON.stringify(submitted);
+      }
+      const editedDuringSave = JSON.stringify(targetSchema.values) !== JSON.stringify(submitted);
       if (reloadPanel && !editedDuringSave) {
         window.setTimeout(() => window.location.reload(), 400);
         return;
@@ -249,6 +285,7 @@ export function usePluginSettings(options: Options) {
     resetCandidate,
     resetConfirmOpen,
     loadSchema,
+    loadSettingOptions,
     saveSettings,
     requestResetContextPluginSettings,
     confirmResetSettings

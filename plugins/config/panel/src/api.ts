@@ -42,6 +42,11 @@ export interface SettingOption {
   label: string;
 }
 
+export type LoadSettingOptions = (
+  key: string,
+  signal: AbortSignal
+) => Promise<SettingOption[] | undefined>;
+
 /** Field labels are already translated by the backend. */
 export interface SettingField {
   page?: PluginSettingsPage;
@@ -55,6 +60,7 @@ export interface SettingField {
   max?: number;
   control?: "slider";
   options?: SettingOption[];
+  asyncOptions?: boolean;
   secret?: boolean;
   /** `string`: offer the installed file manager's upload dialog. */
   fileUpload?: boolean;
@@ -137,6 +143,11 @@ export const pluginSettings = useDefineApi<{ params: { id: string } }, SettingsS
   url: "/api/plugins/settings",
   method: "GET"
 });
+
+export const pluginSettingOptions = useDefineApi<
+  { params: { id: string; key: string } },
+  { options: SettingOption[]; value?: string } | null
+>({ url: "/api/plugins/settings/options", method: "GET" });
 
 export const updatePluginSettings = useDefineApi<
   { params: { id: string }; data: Record<string, unknown> },
