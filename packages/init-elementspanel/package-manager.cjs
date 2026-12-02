@@ -8,26 +8,35 @@ const CLI_PATTERNS = {
   pnpm: /(?:^|[\\/])pnpm\.(?:c?js|mjs)$/i,
   yarn: /(?:^|[\\/])yarn(?:-\d+\.\d+\.\d+)?\.(?:c?js|mjs|js)$/i
 };
+// Bare shims and Windows wrappers, e.g. pnpm, yarn.cmd or npm.exe.
+const SHIM_PATTERNS = {
+  npm: /^npm(?:-cli)?(?:\.(?:c?js|mjs|cmd|exe))?$/i,
+  pnpm: /^pnpm(?:\.(?:c?js|mjs|cmd|exe))?$/i,
+  yarn: /^yarn(?:pkg)?(?:-\d+\.\d+\.\d+)?(?:\.(?:c?js|mjs|cmd|exe))?$/i
+};
 const MANAGERS = ["npm", "pnpm", "yarn"];
+
+function managerFromPath(execPath) {
+  const matched = MANAGERS.find((name) => CLI_PATTERNS[name].test(execPath));
+  if (matched) return matched;
+  const base = execPath.replace(/\\/g, "/").split("/").pop() || "";
+  return MANAGERS.find((name) => SHIM_PATTERNS[name].test(base));
+}
 
 /** Prefer the CLI that launched this process; fall back to the user agent. */
 function detectPackageManager(env = process.env) {
   const execPath = env.npm_execpath || "";
   const agent = /^([^\s/]+)\/(\S+)/.exec(env.npm_config_user_agent || "");
-  for (const name of MANAGERS) {
-    if (!CLI_PATTERNS[name].test(execPath)) continue;
-    const pathVersion = name === "yarn" ? /yarn-(\d+\.\d+\.\d+)/.exec(execPath)?.[1] : undefined;
-    return {
-      name,
-      execPath,
-      version: pathVersion || (agent && agent[1] === name ? agent[2] : undefined)
-    };
-  }
-  if (agent && MANAGERS.includes(agent[1])) return { name: agent[1], execPath, version: agent[2] };
-  const base = execPath.replace(/\\/g, "/").split("/").pop() || "";
-  if (/pnpm/i.test(base)) return { name: "pnpm", execPath };
-  if (/yarn/i.test(base)) return { name: "yarn", execPath };
-  return { name: "npm", execPath };
+  const agentName = agent && MANAGERS.includes(agent[1]) ? agent[1] : undefined;
+  const name = managerFromPath(execPath) || agentName;
+  // Unsupported managers always run through npm.
+  if (!name) return { name: "npm" };
+  const pathVersion = name === "yarn" ? /yarn-(\d+\.\d+\.\d+)/.exec(execPath)?.[1] : undefined;
+  return {
+    name,
+    execPath,
+    version: pathVersion || (agentName === name ? agent[2] : undefined)
+  };
 }
 
 function isModernYarn(manager) {

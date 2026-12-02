@@ -13,6 +13,7 @@ const {
   detectPackageManager,
   formatManagerCommand,
   installArgs,
+  isModernYarn,
   managerCommand,
   publishArgs,
   runScriptArgs
@@ -235,11 +236,27 @@ function updateProjectManifest(projectRoot, entry) {
   }
 }
 
-function runPackageManager(args, cwd) {
+// Yarn 4 needs an independent lockfile when the directory is nested in another project.
+function yarnProjectOptions(directory) {
+  const manager = detectPackageManager();
+  if (manager.name !== "yarn" || !isModernYarn(manager)) return {};
+  if (!fs.existsSync(path.join(directory, ".yarnrc.yml")))
+    fs.writeFileSync(path.join(directory, ".yarnrc.yml"), "nodeLinker: node-modules\n");
+  const lockfile = path.join(directory, "yarn.lock");
+  if (!fs.existsSync(lockfile)) fs.writeFileSync(lockfile, "");
+  return { env: { ...process.env, YARN_ENABLE_IMMUTABLE_INSTALLS: "false" } };
+}
+
+function runPackageManager(args, cwd, options = {}) {
   const manager = detectPackageManager();
   const command = managerCommand(manager, args);
   return new Promise((resolve, reject) => {
-    const child = spawn(command.executable, command.args, { cwd, stdio: "inherit", shell: false });
+    const child = spawn(command.executable, command.args, {
+      cwd,
+      env: options.env || process.env,
+      stdio: "inherit",
+      shell: false
+    });
     child.once("error", reject);
     child.once("exit", (code, signal) => {
       if (code === 0) resolve();
@@ -389,7 +406,8 @@ async function createWorkspace(projectRoot, options) {
   if (options.install) {
     await runPackageManager(
       installArgs(detectPackageManager(), { ignoreScripts: true }),
-      projectRoot
+      projectRoot,
+      yarnProjectOptions(projectRoot)
     );
     await installCommand(projectRoot, ["--ignore-scripts"]);
   }
@@ -468,7 +486,11 @@ async function installCommand(projectRoot, args = []) {
   for (const side of ["panel", "daemon"]) {
     const directory = path.join(projectRoot, side);
     if (!fs.existsSync(path.join(directory, "package.json"))) continue;
-    await runPackageManager(installArgs(manager, { standalone: true, ignoreScripts }), directory);
+    await runPackageManager(
+      installArgs(manager, { standalone: true, ignoreScripts }),
+      directory,
+      yarnProjectOptions(directory)
+    );
   }
 }
 

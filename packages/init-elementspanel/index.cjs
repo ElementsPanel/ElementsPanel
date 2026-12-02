@@ -1,4 +1,6 @@
+const { existsSync } = require("node:fs");
 const fs = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { registerHooks } = require("node:module");
@@ -324,14 +326,63 @@ function lookupError(message, details, cause) {
   return error;
 }
 
+let pnpmLookupDirectory;
+// pnpm 12 rejects commands when a parent project pins another package manager.
+async function pnpmLookupCwd() {
+  if (pnpmLookupDirectory) return pnpmLookupDirectory;
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "epanel-init-"));
+  const npmrc = path.join(process.cwd(), ".npmrc");
+  try {
+    await fs.copyFile(npmrc, path.join(directory, ".npmrc"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  pnpmLookupDirectory = directory;
+  return directory;
+}
+
+let yarnLookupDirectory;
+function hasProject() {
+  let directory = process.cwd();
+  while (true) {
+    if (existsSync(path.join(directory, "package.json"))) return true;
+    const parent = path.dirname(directory);
+    if (parent === directory) return false;
+    directory = parent;
+  }
+}
+
+// Yarn Berry resolves `yarn npm info` against an existing project.
+async function yarnLookupCwd() {
+  if (yarnLookupDirectory) return yarnLookupDirectory;
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "epanel-init-"));
+  await fs.writeFile(
+    path.join(directory, "package.json"),
+    `${JSON.stringify({ name: "epanel-init-lookup", private: true, version: "0.0.0" }, null, 2)}\n`
+  );
+  await fs.writeFile(path.join(directory, ".yarnrc.yml"), "nodeLinker: node-modules\n");
+  await fs.writeFile(path.join(directory, "yarn.lock"), "");
+  yarnLookupDirectory = directory;
+  return directory;
+}
+
+async function lookupDirectory(manager) {
+  if (manager.name === "pnpm") return pnpmLookupCwd();
+  // Keep the current project so Yarn reuses its registry configuration.
+  if (manager.name === "yarn" && isModernYarn(manager) && !hasProject()) return yarnLookupCwd();
+  return undefined;
+}
+
 async function packageMetadata(name, version, language) {
   const t = createTranslator(language);
   const manager = detectPackageManager();
+  const lookupCwd = await lookupDirectory(manager);
   let spec = `${name}@${version}`;
   let args = viewArgs(manager, spec);
   const run = async () => {
     try {
       return await runManager(manager, args, {
+        cwd: lookupCwd,
         encoding: "utf8",
         timeout: 30_000,
         windowsHide: true
@@ -484,9 +535,14 @@ function installDependencies(directory, language) {
   const args = installArgs(manager);
   const command = managerCommand(manager, args);
   const commandText = formatManagerCommand(manager, args);
+  const env =
+    manager.name === "yarn" && isModernYarn(manager)
+      ? { ...process.env, YARN_ENABLE_IMMUTABLE_INSTALLS: "false" }
+      : process.env;
   return new Promise((resolve, reject) => {
     const child = spawn(command.executable, command.args, {
       cwd: directory,
+      env,
       stdio: "inherit",
       shell: false
     });
@@ -566,10 +622,13 @@ async function initialize({
         flag: "wx"
       }
     );
-  if (manager.name === "yarn" && isModernYarn(manager))
+  if (manager.name === "yarn" && isModernYarn(manager)) {
     await fs.writeFile(path.join(destination, ".yarnrc.yml"), "nodeLinker: node-modules\n", {
       flag: "wx"
     });
+    // Declare an independent project so Yarn ignores any parent workspace.
+    await fs.writeFile(path.join(destination, "yarn.lock"), "", { flag: "a" });
+  }
   for (const side of ["panel", "daemon"]) {
     if (mode !== "full" && mode !== side) continue;
     await fs.mkdir(path.join(destination, side), { recursive: true });
