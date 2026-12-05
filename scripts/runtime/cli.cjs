@@ -343,7 +343,13 @@ async function startWorkers(plan, options = {}) {
         instanceHosts.set(worker, new InstanceProcessHost());
         await ensureRuntimeTools(worker.directory, {
           onDownload: (spec) =>
-            console.log(`${workerPrefix("daemon", process.stdout)}Downloading ${spec.filename}...`)
+            console.log(`${workerPrefix("daemon", process.stdout)}Downloading ${spec.filename}...`),
+          onRetry: (spec, url, error) =>
+            console.warn(
+              `${workerPrefix("daemon", process.stderr)}${error.message} Retrying ${
+                spec.filename
+              } via ${new URL(url).hostname}...`
+            )
         });
       }
       await startWorker(worker);

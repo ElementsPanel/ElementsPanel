@@ -1,7 +1,12 @@
+const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
 const path = require("node:path");
+const { pipeline } = require("node:stream/promises");
+
+const GITHUB_RELEASE_MIRROR = "https://gh-proxy.com/";
+const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 const sources = [
   [
@@ -138,64 +143,51 @@ function toolPath(directory, name, platform = process.platform, arch = process.a
   return spec ? path.join(directory, "lib", spec.filename) : undefined;
 }
 
-function downloadFile(url, target, redirects = 0) {
-  if (redirects > 5)
-    return Promise.reject(new Error(`Too many redirects while downloading ${url}.`));
+async function downloadFile(url, target, redirects = 0) {
+  if (redirects > 5) throw new Error(`Too many redirects while downloading ${url}.`);
   const client = url.startsWith("https:") ? https : http;
-  return new Promise((resolve, reject) => {
-    const temporary = `${target}.download-${process.pid}-${Date.now()}`;
-    let settled = false;
-    const cleanup = () => fs.rm(temporary, { force: true }, () => {});
-    const fail = (error) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(error);
-    };
-    const request = client.get(
-      url,
-      { headers: { "User-Agent": "ElementsPanel daemon" } },
-      (response) => {
-        const status = response.statusCode || 0;
-        if (status >= 300 && status < 400 && response.headers.location) {
-          response.resume();
-          downloadFile(new URL(response.headers.location, url).href, target, redirects + 1).then(
-            resolve,
-            reject
-          );
-          return;
-        }
-        if (status < 200 || status >= 300) {
-          response.resume();
-          fail(new Error(`Download failed (${status}) for ${url}.`));
-          return;
-        }
-        const output = fs.createWriteStream(temporary, { flags: "wx" });
-        output.on("error", fail);
-        response.on("error", fail);
-        output.once("finish", () => {
-          output.close(() => {
-            if (settled) return;
-            fs.chmod(temporary, process.platform === "win32" ? 0o666 : 0o755, (chmodError) => {
-              if (chmodError) return fail(chmodError);
-              fs.rename(temporary, target, (renameError) => {
-                if (renameError) return fail(renameError);
-                settled = true;
-                resolve();
-              });
-            });
-          });
-        });
-        response.pipe(output);
-      }
-    );
-    request.on("error", fail);
-  });
+  const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+  let temporary;
+  try {
+    const response = await new Promise((resolve, reject) => {
+      client
+        .get(url, { headers: { "User-Agent": "ElementsPanel daemon" }, signal }, resolve)
+        .once("error", reject);
+    });
+    const { statusCode, headers } = response;
+    if (statusCode >= 300 && statusCode < 400 && headers.location) {
+      response.destroy();
+      const redirect = new URL(headers.location, url);
+      if (client === https && redirect.protocol !== "https:")
+        throw new Error(`Insecure redirect while downloading ${url}.`);
+      return downloadFile(redirect.href, target, redirects + 1);
+    }
+    if (statusCode !== 200) {
+      response.destroy();
+      throw new Error(`Download failed (${statusCode}) for ${url}.`);
+    }
+    if (/^text\/html\b/i.test(headers["content-type"] || "")) {
+      response.destroy();
+      throw new Error(`Received HTML while downloading a daemon binary from ${url}.`);
+    }
+
+    temporary = `${target}.download-${randomUUID()}`;
+    await pipeline(response, fs.createWriteStream(temporary, { flags: "wx" }));
+    if (!usable(temporary))
+      throw new Error(`Downloaded daemon binary is empty: ${path.basename(target)}.`);
+    await fs.promises.chmod(temporary, process.platform === "win32" ? 0o666 : 0o755);
+    await fs.promises.rename(temporary, target);
+  } catch (error) {
+    if (temporary) await fs.promises.rm(temporary, { force: true });
+    if (signal.aborted) throw new Error(`Download timed out for ${url}.`, { cause: error });
+    throw error;
+  }
 }
 
 function usable(filename) {
   try {
-    return fs.statSync(filename).isFile() && fs.statSync(filename).size > 0;
+    const stat = fs.statSync(filename);
+    return stat.isFile() && stat.size > 0;
   } catch {
     return false;
   }
@@ -216,10 +208,18 @@ async function ensureRuntimeTools(directory, options = {}) {
     }
     const target = path.join(targetDirectory, spec.filename);
     if (usable(target)) continue;
-    fs.rmSync(target, { force: true });
+    const downloadTool = async (url) => {
+      await download(url, target);
+      if (!usable(target)) throw new Error(`Downloaded daemon binary is empty: ${spec.filename}.`);
+    };
     options.onDownload?.(spec);
-    await download(spec.url, target);
-    if (!usable(target)) throw new Error(`Downloaded daemon binary is empty: ${spec.filename}.`);
+    try {
+      await downloadTool(spec.url);
+    } catch (error) {
+      const mirrorUrl = `${GITHUB_RELEASE_MIRROR}${spec.url}`;
+      options.onRetry?.(spec, mirrorUrl, error);
+      await downloadTool(mirrorUrl);
+    }
   }
   return targetDirectory;
 }
