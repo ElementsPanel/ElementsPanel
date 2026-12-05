@@ -1,7 +1,7 @@
 {
   "name": "elements-panel",
-  "version": "1.1.3",
-  "daemonVersion": "1.1.3",
+  "version": "1.1.4",
+  "daemonVersion": "1.1.4",
   "description": "ElementsPanel backend API — a fork of the MCSManager project, connects and controls all Daemon nodes and provides API services for the frontend",
   "scripts": {
     "lint": "node ../../scripts/check-quality.cjs lint",
