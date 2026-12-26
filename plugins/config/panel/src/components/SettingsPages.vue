@@ -93,4 +93,8 @@ const modified = (fields: SettingField[]) =>
 .settings-pages-tabs {
   max-width: 100%;
 }
+
+.settings-pages-tabs :deep(.v-badge__wrapper) {
+  column-gap: 6px;
+}
 </style>
