@@ -343,6 +343,8 @@ export interface PanelPluginsService {
   frontendManifest(): PanelFrontendPluginEntry[];
   /** Every installed plugin, disabled ones included. */
   inventory(): PanelPluginRecord[];
+  /** Cached installed versions for overview requests, including disabled plugins. */
+  versions?(): Pick<PanelPluginRecord, "id" | "version" | "dual">[];
   /**
    * Turns a plugin on or off: persists the switch in data/plugin-overrides.json and
    * applies it to the running panel. Disabling disposes the backend scope, so

@@ -44,7 +44,14 @@ import { ctx, type DaemonPluginContext, type DaemonSettingsSchema } from "./cont
  */
 
 const logger = new Logger("plugin");
-const change = createPluginQueue();
+const queue = createPluginQueue();
+let versions: Pick<DaemonPluginRecord, "id" | "version" | "dual">[] | undefined;
+
+function change<T>(operation: () => Promise<T>) {
+  return queue(operation).finally(() => {
+    versions = undefined;
+  });
+}
 const settle = trackPluginDisposal(ctx);
 const unloading = new Set<string>();
 const codeRevisions = new Map<string, string>();
@@ -127,6 +134,16 @@ function ensureDaemonPluginService() {
       return getLoadedDaemonPlugins();
     },
     inventory: getDaemonPluginInventory,
+    versions() {
+      versions ??= discoverDaemonPlugins({ entryFields: [], includeDisabled: true }).map(
+        ({ manifest }) => ({
+          id: manifest.id,
+          version: manifest.version,
+          dual: manifest.dual === true
+        })
+      );
+      return versions.map((record) => ({ ...record }));
+    },
     setEnabled: setDaemonPluginEnabled,
     install: installDaemonNpmPlugin,
     updateBatch: updateDaemonNpmBatch,
@@ -294,10 +311,10 @@ async function reconcilePlugins() {
     const plugin = next.get(running.manifest.id);
     return (
       plugin &&
-      codeChanged(running, plugin) &&
       (isEssentialNpmPlugin(running.manifest.id) ||
         running.manifest.restartRequired === true ||
-        plugin.manifest.restartRequired === true)
+        plugin.manifest.restartRequired === true) &&
+      codeChanged(running, plugin)
     );
   });
   if (requiresRestart.length) {
@@ -378,6 +395,7 @@ export function updateDaemonNpmBatch(
     if (options.reloadAfter) deferRestartUntil(options.reloadAfter);
     const results: NpmUpdateBatchResult["results"] = [];
     let changed = false;
+    const inventory = new Map(getDaemonPluginInventory().map((plugin) => [plugin.id, plugin]));
     const updates = [...options.updates].sort((a, b) => Number(!!a.runtime) - Number(!!b.runtime));
     for (const update of updates) {
       try {
@@ -387,9 +405,7 @@ export function updateDaemonNpmBatch(
             throw new Error("Runtime updates require an npm installation managed by the launcher.");
           version = (await updateNpmRuntime({ side: "daemon", version: update.version })).version;
         } else {
-          const previous = getDaemonPluginInventory().find(
-            (plugin) => plugin.id === update.pluginId
-          );
+          const previous = inventory.get(update.pluginId!);
           if (!previous || previous.packageName !== update.name)
             throw new Error("The plugin is not installed as the requested npm package.");
           const record = await installNpmPlugin({
@@ -487,6 +503,7 @@ export function getDaemonPluginInventory(): DaemonPluginRecord[] {
     onWarning: (message, error) => logger.warn(message, error)
   }).map((plugin) => {
     const running = loaded.find((item) => item.manifest.id === plugin.manifest.id);
+    const state = pluginState(plugin, running);
     return {
       id: plugin.manifest.id,
       packageName: plugin.packageName,
@@ -497,8 +514,8 @@ export function getDaemonPluginInventory(): DaemonPluginRecord[] {
       enabled: plugin.manifest.enabled !== false,
       dual: plugin.manifest.dual === true,
       hasEntry: ENTRY_FIELDS.some((field) => typeof plugin.manifest[field] === "string"),
-      running: pluginState(plugin, running) === "active",
-      state: pluginState(plugin, running),
+      running: state === "active",
+      state,
       missingDependencies: missingBackendPluginDependencies(
         ctx,
         plugin.manifest.backendInject,

@@ -48,7 +48,14 @@ import { ctx, type PanelPluginContext, type PanelSettingsSchema } from "./contex
  */
 
 const logger = new Logger("plugin");
-const change = createPluginQueue();
+const queue = createPluginQueue();
+let versions: Pick<PanelPluginRecord, "id" | "version" | "dual">[] | undefined;
+
+function change<T>(operation: () => Promise<T>) {
+  return queue(operation).finally(() => {
+    versions = undefined;
+  });
+}
 const settle = trackPluginDisposal(ctx);
 const unloading = new Set<string>();
 const codeRevisions = new Map<string, string>();
@@ -157,6 +164,16 @@ function ensurePanelPluginService() {
     },
     frontendManifest: getPanelFrontendManifest,
     inventory: getPanelPluginInventory,
+    versions() {
+      versions ??= discoverPanelPlugins({ entryFields: [], includeDisabled: true }).map(
+        ({ manifest }) => ({
+          id: manifest.id,
+          version: manifest.version,
+          dual: manifest.dual === true
+        })
+      );
+      return versions.map((record) => ({ ...record }));
+    },
     setEnabled: setPanelPluginEnabled,
     install: installPanelNpmPlugin,
     updateBatch: updatePanelNpmBatch,
@@ -322,10 +339,10 @@ async function reconcilePlugins() {
     const plugin = next.get(running.manifest.id);
     return (
       plugin &&
-      codeChanged(running, plugin) &&
       (isEssentialNpmPlugin(running.manifest.id) ||
         running.manifest.restartRequired === true ||
-        plugin.manifest.restartRequired === true)
+        plugin.manifest.restartRequired === true) &&
+      codeChanged(running, plugin)
     );
   });
   if (requiresRestart.length) {

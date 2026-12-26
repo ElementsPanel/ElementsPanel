@@ -287,6 +287,7 @@ for (const side of ["panel", "daemon"]) {
       assert.match(entry.entry, /^\.\/config@[a-f0-9]{24}\/frontend\/index.js$/);
     }
     await f.enabled("config", false);
+    assert.deepEqual(f.ctx.plugins.versions(), [{ id: "config", version: "1.0.0", dual: false }]);
     assert.equal(
       JSON.parse(fs.readFileSync(path.join(f.directory, "data/plugin-overrides.json"))).plugins
         .config.enabled,
@@ -308,9 +309,24 @@ for (const side of ["panel", "daemon"]) {
     const original = f.write("original", 'exports.apply=ctx=>ctx.set("originalValue",1);');
     await f.start();
     assert.equal(f.ctx.originalValue, 1);
+    const versions = () => f.ctx.plugins.versions();
+    const snapshot = versions();
+    assert.deepEqual(
+      snapshot.map((plugin) => plugin.id),
+      ["original"]
+    );
+    snapshot[0].id = "changed";
 
     const added = f.write("added", 'exports.apply=ctx=>ctx.set("addedValue",true);');
+    assert.deepEqual(
+      versions().map((plugin) => plugin.id),
+      ["original"]
+    );
     await f.reload();
+    assert.deepEqual(
+      versions().map((plugin) => plugin.id),
+      ["added", "original"]
+    );
     assert.equal(f.ctx.addedValue, true);
     assert.equal(f.inventory().find((plugin) => plugin.id === "added").state, "active");
 
@@ -325,6 +341,10 @@ for (const side of ["panel", "daemon"]) {
     fs.rmSync(added, { recursive: true, force: true });
     await f.reload();
     assert.equal(f.ctx.addedValue, undefined);
+    assert.deepEqual(
+      versions().map((plugin) => plugin.id),
+      ["original"]
+    );
     assert.equal(
       f.inventory().some((plugin) => plugin.id === "added"),
       false

@@ -59,9 +59,9 @@ export function apply(ctx: DaemonPluginContext) {
 
   // Advertise plugin versions and dependencies when the host supports overviews.
   ctx.overview?.provide(() => ({
-    plugins: ctx.plugins
-      .inventory()
-      .map((record) => ({ id: record.id, version: record.version, dual: record.dual }))
+    plugins:
+      ctx.plugins.versions?.() ??
+      ctx.plugins.inventory().map(({ id, version, dual }) => ({ id, version, dual }))
   }));
 
   ctx.protocol.on("plugin/remove", async (routerCtx, data) => {

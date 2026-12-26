@@ -28,11 +28,8 @@ export class TasksService extends Service implements DaemonTasksService {
   private readonly entries = new Map<string, DaemonAsyncTaskRegistration>();
   constructor(ctx: Context) {
     super(ctx, "tasks", true);
-    ctx.on("dispose", async () => {
-      const tasks = TaskCenter.getTasks();
-      await Promise.all(tasks.map((task) => task.stop().catch(() => undefined)));
-      TaskCenter.tasks.length = 0;
-    });
+    ctx.setInterval(() => TaskCenter.prune(), 60_000);
+    ctx.on("dispose", () => TaskCenter.dispose());
   }
   register(name: string, registration: DaemonAsyncTaskRegistration) {
     if (!name || !registration?.type || typeof registration.create !== "function") {

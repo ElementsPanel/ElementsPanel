@@ -465,13 +465,18 @@ routerApp.on("instance/query_asynchronous", (ctx, data) => {
     }
     protocol.response(ctx, result);
   } else {
-    const task = TaskCenter.getTask(String(taskId));
-    if (task)
-      protocol.response(ctx, {
-        taskId: task.taskId,
-        status: task.status(),
-        detail: task.toObject()
-      });
+    const task = TaskCenter.getTask(String(taskId), type);
+    if (!task)
+      return protocol.error(
+        ctx,
+        "instance/query_asynchronous",
+        $t("TXT_CODE_INSTANCE_ROUTER_TASK_EMPTY")
+      );
+    protocol.response(ctx, {
+      taskId: task.taskId,
+      status: task.status(),
+      detail: task.toObject()
+    });
   }
 });
 

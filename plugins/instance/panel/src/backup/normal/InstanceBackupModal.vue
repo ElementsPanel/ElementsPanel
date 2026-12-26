@@ -69,20 +69,14 @@ const fetchBackupList = async () => {
         taskId: ""
       }
     });
-
-    let currentTask = null;
-    if (Array.isArray(taskRes.value)) {
-      currentTask = taskRes.value.find((t: any) => t.detail?.instanceUuid === props.instanceUuid);
-    } else if (taskRes.value && taskRes.value.detail?.instanceUuid === props.instanceUuid) {
-      currentTask = taskRes.value;
-    }
-
+    const tasks = Array.isArray(taskRes.value) ? taskRes.value : [taskRes.value];
+    const currentTask = tasks.find(
+      (task) => task?.detail?.instanceUuid === props.instanceUuid && task.status === 1
+    );
     if (currentTask) {
-      taskStatus.value = currentTask.status;
-      if (taskStatus.value === 1) {
-        taskId.value = currentTask.taskId;
-        startQuery();
-      }
+      taskStatus.value = 1;
+      taskId.value = currentTask.taskId;
+      startQuery();
     } else {
       taskStatus.value = 0;
     }
@@ -127,6 +121,7 @@ const startBackup = async () => {
         });
         if (res.value) {
           taskId.value = res.value.taskId;
+          taskStatus.value = 1;
           message.success(t("TXT_CODE_INSTANCE_BACKUP_STARTED"));
           startQuery();
         }
@@ -166,9 +161,12 @@ const startQuery = () => {
           }
         }
       }
-    } catch (error) {
+    } catch {
       clearInterval(timer);
       timer = null;
+      taskId.value = null;
+      taskStatus.value = 0;
+      await fetchBackupList();
     }
   }, 2000);
 };

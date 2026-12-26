@@ -100,34 +100,67 @@ export abstract class AsyncTask extends EventEmitter implements IAsyncTask {
 }
 
 export class TaskCenter {
-  static tasks: IAsyncTask[] = [];
+  private static readonly active = new Set<IAsyncTask>();
+  private static readonly history = new Map<IAsyncTask, number>();
+  private static readonly observed = new WeakSet<IAsyncTask>();
+  private static readonly historyLimit = 128;
+  private static readonly retentionMs = 10 * 60 * 1000;
 
   static addTask(task: IAsyncTask) {
-    this.tasks.push(task);
-    task.on("stopped", () => this.onTaskStopped(task));
-    task.on("error", () => this.onTaskError(task));
-    void task.start().catch(() => {});
+    if (this.active.has(task)) return;
+    this.history.delete(task);
+    this.active.add(task);
+    if (!this.observed.has(task)) {
+      this.observed.add(task);
+      task.on("stopped", () => this.onTaskStopped(task));
+      task.on("error", () => this.onTaskError(task));
+    }
+    void task.start().catch(() => this.complete(task));
+  }
+
+  private static complete(task: IAsyncTask) {
+    if (!this.active.delete(task)) return;
+    this.history.set(task, Date.now());
+    this.prune();
+  }
+
+  static prune() {
+    const cutoff = Date.now() - this.retentionMs;
+    for (const [task, timestamp] of this.history) {
+      if (this.history.size <= this.historyLimit && timestamp > cutoff) break;
+      this.history.delete(task);
+    }
   }
 
   static onTaskStopped(task: IAsyncTask) {
+    this.complete(task);
     logger.info("Async Task:", task.taskId, "Stopped.");
   }
 
   static onTaskError(task: IAsyncTask) {
+    this.complete(task);
     logger.info("Async Task:", task.taskId, "Failed.");
   }
 
   static getTask(taskId: string, type?: string) {
-    return this.tasks.find(
-      (task) => task.taskId === taskId && (type == null || task.type === type)
-    );
+    return this.getTasks(type).find((task) => task.taskId === taskId);
   }
 
   static getTasks(type?: string) {
-    return this.tasks.filter((task) => type == null || task.type === type);
+    this.prune();
+    // Active tasks take precedence when clients look up an instance by type.
+    return [...this.active, ...Array.from(this.history.keys()).reverse()].filter(
+      (task) => type == null || task.type === type
+    );
   }
 
   static deleteAllStoppedTask() {
-    this.tasks = this.tasks.filter((task) => task.status() === AsyncTask.STATUS_RUNNING);
+    this.history.clear();
+  }
+
+  static async dispose() {
+    await Promise.all(Array.from(this.active, (task) => task.stop().catch(() => undefined)));
+    this.active.clear();
+    this.deleteAllStoppedTask();
   }
 }

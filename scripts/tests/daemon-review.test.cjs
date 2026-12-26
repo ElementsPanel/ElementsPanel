@@ -502,6 +502,36 @@ test("async tasks surface startup failure, clean up once and release wait listen
   assert.equal(task.listenerCount("stopped"), 1);
 });
 
+test("async task history expires by completion time without evicting active tasks", async (t) => {
+  const { AsyncTask, TaskCenter } = taskCore();
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  class Task extends AsyncTask {
+    constructor(id) {
+      super();
+      this.taskId = String(id);
+    }
+    async onStart() {}
+    async onStop() {}
+    async onError() {}
+  }
+  const active = new Task("active");
+  TaskCenter.addTask(active);
+  for (let id = 0; id < 129; id++) {
+    const task = new Task(id);
+    TaskCenter.addTask(task);
+    if (id === 128) await task.error(new Error("failed"));
+    else await task.stop();
+  }
+  assert.equal(TaskCenter.getTask("0"), undefined);
+  assert.equal(TaskCenter.getTask("128").status(), -1);
+  assert.equal(TaskCenter.getTasks().length, 129);
+  now += 10 * 60 * 1000;
+  assert.deepEqual(TaskCenter.getTasks(), [active]);
+  await active.stop();
+  assert.equal(TaskCenter.getTask("active"), active);
+});
+
 test("instance lifecycle waits for asynchronous start before stopping resources", async () => {
   const { LifeCycleTaskManager } = load(
     "plugins/instance/daemon/src/backend/entity/instance/life_cycle.ts",
@@ -756,28 +786,37 @@ test("ZIP restore refuses an existing junction that points outside its destinati
   assert.equal(closed, true);
 });
 
-test("backup quota failures preserve the actual running instance state", async (t) => {
+function backupFixture(t, overrides = {}) {
   const cwd = directory(t);
   const backups = path.join(cwd, "backups");
-  fs.mkdirSync(path.join(backups, "instance"), { recursive: true });
-  fs.writeFileSync(path.join(backups, "instance/previous.zip"), "previous-backup");
+  const files = path.join(cwd, "files");
+  fs.mkdirSync(files);
   const { AsyncTask, TaskCenter } = taskCore();
+  const config = { instanceBackupPath: backups, instanceBackupMaxSize: 0 };
   let create;
-  let status = 3;
-  const instance = {
-    instanceUuid: "instance",
-    config: { nickname: "test" },
-    status: (value) => (value == null ? status : (status = value)),
-    println() {},
-    print() {}
+  let schedule;
+  const instances = new Map();
+  const instance = (instanceUuid) => {
+    let status = 3;
+    const entity = {
+      instanceUuid,
+      config: { nickname: instanceUuid },
+      status: (value) => (value == null ? status : (status = value)),
+      absoluteCwdPath: () => files,
+      async execPreset(name) {
+        assert.equal(name, "stop");
+        status = 0;
+      },
+      println() {},
+      print() {}
+    };
+    instances.set(instanceUuid, entity);
+    return entity;
   };
-  load("plugins/instance/daemon/src/backend/backup/index.ts", {
-    "../i18n": { localeMessages: {} }
-  }).apply({
-    i18n: { define() {}, $t: (key) => key },
+  load("plugins/instance/daemon/src/backend/backup/index.ts", overrides).apply({
+    i18n: { $t: (key) => key },
     logger,
-    settings: { config: { instanceBackupPath: backups, instanceBackupMaxSize: 0.000000001 } },
-    settingsForm: { declare() {} },
+    settings: { config },
     tasks: {
       AsyncTask,
       Center: TaskCenter,
@@ -785,17 +824,98 @@ test("backup quota failures preserve the actual running instance state", async (
         create = task.create;
       }
     },
-    instances: { Instance: { STATUS_STOP: 0, STATUS_BUSY: -1 }, subsystem: {} },
-    archive: {},
-    schedules: { register() {} },
-    inject: (_services, register) => register({ settingsForm: { declare() {} } }),
+    instances: {
+      Instance: { STATUS_STOP: 0, STATUS_BUSY: -1 },
+      subsystem: { getInstance: (id) => instances.get(id) }
+    },
+    archive: load("plugins/runtime/daemon/src/backend/common/gitignore_matcher.ts"),
+    schedules: { register: (_name, run) => (schedule = run) },
+    inject() {},
     features: { add() {} },
     protocol: { on() {} }
   });
-  const task = create(instance);
+  return { backups, files, config, instance, create, schedule, TaskCenter };
+}
+
+test("backup quota failures preserve the actual running instance state", async (t) => {
+  const f = backupFixture(t);
+  fs.mkdirSync(path.join(f.backups, "instance"), { recursive: true });
+  fs.writeFileSync(path.join(f.backups, "instance/previous.zip"), "previous-backup");
+  f.config.instanceBackupMaxSize = 0.000000001;
+  const instance = f.instance("instance");
+  const task = f.create(instance);
   await task.start();
   assert.equal(task.status(), -1);
-  assert.equal(status, 3);
+  assert.equal(instance.status(), 3);
+});
+
+test("scheduled and manual backups share a queue, coalesce duplicates and cancel pending work", async (t) => {
+  const f = backupFixture(t);
+  fs.writeFileSync(path.join(f.files, "world.dat"), "world");
+  fs.writeFileSync(path.join(f.files, ".epbaklst"), "cache/\n");
+  fs.mkdirSync(path.join(f.files, "cache"));
+  fs.writeFileSync(path.join(f.files, "cache/temp"), "ignored");
+  const started = deferred();
+  const release = deferred();
+  const first = f.instance("first");
+  first.execPreset = async () => {
+    started.resolve();
+    await release.promise;
+    first.status(0);
+  };
+  const requests = [f.schedule(first), f.schedule(first)];
+  await started.promise;
+  const pending = f.create(f.instance("cancelled"));
+  f.TaskCenter.addTask(pending);
+  const second = f.instance("second");
+  const manual = f.create(second);
+  f.TaskCenter.addTask(manual);
+  requests.push(f.schedule(second));
+  assert.equal(f.TaskCenter.getTasks().length, 3);
+  await pending.stop();
+  assert.equal(second.status(), 3);
+  release.resolve();
+  await Promise.all(requests);
+  assert.equal(manual.status(), 0);
+  assert.equal(second.status(), 0);
+  assert.equal(fs.existsSync(path.join(f.backups, "cancelled")), false);
+  const StreamZip = daemonRequire("node-stream-zip");
+  for (const id of ["first", "second"]) {
+    const dir = path.join(f.backups, id);
+    const archives = fs.readdirSync(dir);
+    assert.equal(archives.length, 1);
+    const zip = new StreamZip.async({ file: path.join(dir, archives[0]) });
+    try {
+      assert.equal((await zip.entryData("world.dat")).toString(), "world");
+      assert.equal(await zip.entry("cache/temp"), undefined);
+    } finally {
+      await zip.close();
+    }
+  }
+});
+
+test("failed backup writes release the queue and remove the partial archive", async (t) => {
+  const f = backupFixture(t, {
+    "fs-extra": {
+      ...fse,
+      createWriteStream(filename) {
+        const output = fs.createWriteStream(filename);
+        if (path.basename(path.dirname(filename)) === "failed")
+          output.once("open", () => output.destroy(new Error("ENOSPC")));
+        return output;
+      }
+    }
+  });
+  fs.writeFileSync(path.join(f.files, "world.dat"), "data");
+  const first = f.instance("failed");
+  const second = f.instance("next");
+  const failed = f.schedule(first);
+  const next = f.schedule(second);
+  await assert.rejects(failed, /ENOSPC/);
+  await next;
+  assert.equal(first.status(), 0);
+  assert.deepEqual(fs.readdirSync(path.join(f.backups, "failed")), []);
+  assert.equal(fs.readdirSync(path.join(f.backups, "next")).length, 1);
 });
 
 test("instance deletion awaits filesystem success and preserves retryable instances on failure", async (t) => {

@@ -92,8 +92,9 @@ export function registerOverview(ctx: PanelPluginContext) {
     const remote = ctx.get("remote");
     const panelVersion = ctx.globals.get("version", "Unknown");
     const requiredDaemonVersion = ctx.globals.get("specifiedDaemonVersion", "1.0.0");
+    const plugins = ctx.get("plugins");
     const panelPlugins = new Map(
-      (ctx.get("plugins")?.inventory() ?? []).map((plugin) => [
+      (plugins?.versions?.() ?? plugins?.inventory() ?? []).map((plugin) => [
         plugin.id,
         { version: String(plugin.version ?? ""), dual: Boolean(plugin.dual) }
       ])
